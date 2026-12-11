@@ -1,11 +1,9 @@
 {
   "result": {
     "Account": "rSF1TESTNETxxxxxxxxxxxxxxxxxxxxxxx",
-    "Destination": "rSF1TESTNETxxxxxxxxxxxxxxxxxxxxxxx",
-    "Amount": "10",
     "Fee": "12",
     "Sequence": 4321,
-    "TransactionType": "Payment",
+    "TransactionType": "AccountSet",
     "Memos": [
       {
         "Memo": {

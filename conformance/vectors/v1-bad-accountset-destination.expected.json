@@ -1,0 +1,5 @@
+{
+  "verified": false,
+  "reason": "account-not-self-pay",
+  "description": "AccountSet anchor carries a Destination. An SF1 AccountSet anchor MUST NOT carry one (memo-format section 2)."
+}

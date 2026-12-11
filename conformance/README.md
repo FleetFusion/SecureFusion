@@ -12,12 +12,15 @@ conformance/
   vectors/
     v1-single-channel.manifest.json        <- pretty-printed manifest (canonical bytes equal to examples/single-channel-event.json)
     v1-multi-channel.manifest.json
-    v1-good-anchor.tx.json                 <- synthesized XRPL tx response that verifies clean
+    v1-good-anchor.tx.json                 <- synthesized XRPL tx response (AccountSet shell) that verifies clean
+    v1-good-legacy-payment.tx.json         <- same memos in the legacy self-pay Payment shell (optional, see below)
+    v1-bad-accountset-destination.tx.json  <- AccountSet carrying a Destination -> account-not-self-pay
+    v1-bad-accountset-destination.expected.json
     v1-bad-tampered-manifest.tx.json       <- payload tweaked after sealing -> bundle-hash-mismatch
     v1-bad-tampered-manifest.expected.json
     v1-bad-swapped-sig.tx.json             <- SF1.sig from a different manifest -> signature-invalid
     v1-bad-swapped-sig.expected.json
-    v1-bad-wrong-account.tx.json           <- Account != Destination -> account-not-self-pay
+    v1-bad-wrong-account.tx.json           <- legacy Payment with Account != Destination -> account-not-self-pay (optional, see below)
     v1-bad-wrong-account.expected.json
     v1-bad-missing-memo.tx.json            <- SF1.event memo removed -> memo-missing
     v1-bad-missing-memo.expected.json
@@ -30,12 +33,18 @@ conformance/
                                               same bundleHash (Phase 4 §6.1)
 ```
 
+### Transaction shell
+
+Every vector except the two legacy ones uses the no-op `AccountSet` shell producers MUST submit (memo-format §2). Signatures cover the memos only, so the shell does not change any memo byte.
+
+`v1-good-legacy-payment.tx.json` and `v1-bad-wrong-account.tx.json` use the legacy self-pay `Payment` shell, which verifiers MAY accept. A verifier that accepts it MUST verify the first and reject the second with `account-not-self-pay`; a verifier that does not accept it rejects both with `tx-type-unsupported` and is still conformant.
+
 ### `v1-good-account-tx.json`
 
 This vector models a rippled `account_tx` response for the platform XRPL account that contains:
 
-1. The original anchor Payment from `v1-good-anchor.tx.json` (3 memos: `{SF1.bundle, SF1.event, SF1.sig}`).
-2. A sibling SF1.ots upgrade Payment for the **same** bundleHash (4 memos: `{SF1.bundle, SF1.merkleProof, SF1.ots, SF1.sig}`).
+1. The original `AccountSet` anchor from `v1-good-anchor.tx.json` (3 memos: `{SF1.bundle, SF1.event, SF1.sig}`).
+2. A sibling SF1.ots upgrade `AccountSet` for the **same** bundleHash (4 memos: `{SF1.bundle, SF1.merkleProof, SF1.ots, SF1.sig}`).
 
 The upgrade tx reuses the original 50-byte SF1.bundle payload byte-for-byte (so the verifier's bundleHash correlation succeeds). The `SF1.merkleProof` memo carries the empty JSON array `[]` — modelling a "single-event batch" where the bundleHash IS the batch root, so an empty branch is the correct proof. `SF1.ots` is 16 dummy 0x42 bytes; the OTS calendar is not actually consulted in conformance tests (the `javascript-opentimestamps` library is an optional dep). `SF1.sig` is an Ed25519 signature over `SF1.bundle.data || SF1.merkleProof.data || SF1.ots.data` produced with the deterministic test seed `SF1_TEST_APP_SEED` (bytes `0x00..0x1F`).
 
