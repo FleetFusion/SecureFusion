@@ -18,6 +18,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `schema/memo-bundle.schema.json` describes the decoder output: `anchorId` is required, `eventId` is a deprecated alias, and `ingestSource` is renamed `ingestSourceCode`.
   - Producer samples submit the anchor as a no-op `AccountSet`.
 - Reference verifier: in `https` proof mode the Bitcoin tier is `verified` only when the Merkle branch and the OpenTimestamps proof verify locally; otherwise it is `proof-retrieved-unverified` with a reason. The `verified-via-https` status is removed.
+- `otsProofBase64` (SPEC §9.5) may be a complete detached `.ots` file or the bare timestamp committing to the batch Merkle root, which is what FleetFusion serves; verifiers accept both.
+- Reference verifier: OpenTimestamps verification passes the original digest to `javascript-opentimestamps` (`verify(stamped, original)`); the single-argument call it made before always threw, so no Bitcoin tier could reach `verified`. OTS verification moves to `src/ots.js`.
+- Reference verifier: an HTTPS proof endpoint answering `404` yields Tier-3 `not-found` (`proof-not-yet-available`) instead of `https-fetch-failed`.
 
 ### Added
 - Protocol provision for events whose manifest exceeds 795 bytes: the producer anchors them as several independent parts sharing `eventId` (memo-format §4.1). The FleetFusion producer implementation of this split is pending; current FleetFusion anchors are single-part.

@@ -595,15 +595,14 @@ test('bitcoinProofMode "https" with bad URL template -> mode-invalid', async () 
   assert.equal(result.tier3.reason, 'https-mode-missing-url-template');
 });
 
-test('bitcoinProofMode "https" 404 -> https-fetch-failed but tier 1+2 still verified', async () => {
+async function verifyWithHttpsStatus(status) {
   const manifest = buildManifest();
   const tx = buildAnchorTx(manifest, { account: ACCOUNT });
 
   const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => ({ status: 404, async json() { return {}; } });
-  let result;
+  globalThis.fetch = async () => ({ status, async json() { return {}; } });
   try {
-    result = await withBitcoinProofMode(
+    return await withBitcoinProofMode(
       ACCOUNT,
       {
         mode: 'https',
@@ -614,9 +613,20 @@ test('bitcoinProofMode "https" 404 -> https-fetch-failed but tier 1+2 still veri
   } finally {
     globalThis.fetch = realFetch;
   }
+}
+
+test('bitcoinProofMode "https" 404 -> not-found (proof not yet available), tier 1+2 still verified', async () => {
+  const result = await verifyWithHttpsStatus(404);
+  assert.equal(result.verified, true);
+  assert.equal(result.tier3.status, 'not-found');
+  assert.equal(result.tier3.reason, 'proof-not-yet-available');
+});
+
+test('bitcoinProofMode "https" 500 -> https-fetch-failed, tier 1+2 still verified', async () => {
+  const result = await verifyWithHttpsStatus(500);
   assert.equal(result.verified, true);
   assert.equal(result.tier3.status, 'https-fetch-failed');
-  assert.equal(result.tier3.reason, 'http-404');
+  assert.equal(result.tier3.reason, 'http-500');
 });
 
 // ----- Phase 4: xrpl-sf1ots Tier-3 scan -----------------------------------

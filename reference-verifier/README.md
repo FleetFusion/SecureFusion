@@ -92,6 +92,7 @@ src/
 ├── memo.js           — encode/decode the three SecureFusion memos
 ├── xrpl.js           — XRPL fetch and validation (pluggable transport)
 ├── signature.js      — Ed25519 verification
+├── ots.js            — OpenTimestamps (Bitcoin tier) verification, optional library
 └── registry.js       — published-account registry lookup
 ```
 

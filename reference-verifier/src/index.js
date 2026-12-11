@@ -26,6 +26,7 @@ import { fetchTransaction, accountTx } from './xrpl.js';
 import { verifySignature } from './signature.js';
 import { findByAccount } from './registry.js';
 import { validateManifest } from './manifest.js';
+import { verifyOtsProof } from './ots.js';
 
 /**
  * Compute the canonical bundleHash for an event manifest.
@@ -360,6 +361,13 @@ async function fetchHttpsBitcoinProof({ url, eventId, bundleHashHex }) {
       });
     } finally {
       clearTimeout(timer);
+    }
+    if (resp.status === 404) {
+      return {
+        status: 'not-found',
+        source: 'https',
+        reason: 'proof-not-yet-available',
+      };
     }
     if (resp.status !== 200) {
       return {
@@ -732,63 +740,6 @@ function applyMerkleBranch(leafHex, branch) {
 function doubleSha256(buf) {
   const a = createHash('sha256').update(buf).digest();
   return createHash('sha256').update(a).digest();
-}
-
-/**
- * Run OpenTimestamps verification on the SF1.ots bytes. The verifier
- * deliberately keeps `javascript-opentimestamps` as an OPTIONAL dep:
- * the library is heavy and not always desired (Phase 4 design note).
- *
- * Returns:
- *   { status: 'verified', bitcoin: { blockHeight, blockTimeUtc } }
- *   { status: 'unresolved', reason: 'ots-library-not-installed' | <other> }
- */
-async function verifyOtsProof(otsBytes, merkleRootHex) {
-  let opentimestamps;
-  try {
-    // Dynamic import so node doesn't fail at module load when the
-    // library isn't installed. The import string is deliberately
-    // bare so node's resolver consults node_modules.
-    opentimestamps = await import('javascript-opentimestamps');
-  } catch {
-    return { status: 'unresolved', reason: 'ots-library-not-installed' };
-  }
-
-  try {
-    // The library exposes DetachedTimestampFile for Buffer-style proof
-    // bytes. Cosmetic API differences across versions are caught and
-    // reported as `ots-library-incompatible` rather than crashing.
-    const ots = opentimestamps.default ?? opentimestamps;
-    const detached = ots.DetachedTimestampFile?.deserialize?.(otsBytes);
-    if (!detached) {
-      return { status: 'unresolved', reason: 'ots-library-incompatible' };
-    }
-    const fileDigest = detached.fileDigest?.();
-    if (fileDigest && Buffer.from(fileDigest).toString('hex') !== merkleRootHex) {
-      return { status: 'unresolved', reason: 'ots-digest-mismatch' };
-    }
-    const result = await ots.verify(detached);
-    if (!result || typeof result !== 'object') {
-      return { status: 'unresolved', reason: 'ots-no-attestation' };
-    }
-    // The library returns either a plain object (newer) or a Map (older)
-    // keyed by chain. We're interested in the 'bitcoin' attestation.
-    const bitcoin =
-      result.bitcoin ?? (typeof result.get === 'function' ? result.get('bitcoin') : null);
-    if (!bitcoin || typeof bitcoin.height !== 'number') {
-      return { status: 'unresolved', reason: 'ots-no-bitcoin-attestation' };
-    }
-    const blockTimeUtc =
-      typeof bitcoin.timestamp === 'number'
-        ? new Date(bitcoin.timestamp * 1000).toISOString()
-        : (typeof bitcoin.blockTimeUtc === 'string' ? bitcoin.blockTimeUtc : null);
-    return {
-      status: 'verified',
-      bitcoin: { blockHeight: bitcoin.height, blockTimeUtc },
-    };
-  } catch (err) {
-    return { status: 'unresolved', reason: `ots-verify-failed:${String(err.message ?? err)}` };
-  }
 }
 
 /** Standard failure shape. */

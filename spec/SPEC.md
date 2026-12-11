@@ -391,20 +391,20 @@ Constraints:
 
 - The template MUST start with `https://`. The verifier MUST reject `http://` (or any other scheme) with a `mode-invalid` Tier-3 result.
 - The template MAY contain neither, either, or both placeholders. Tokens that aren't placeholders are passed through verbatim.
-- The verifier follows the same redirect-manual posture as `xrpl.js` (B2.8 / DA §3): a 30x response is treated as a hard failure, not silently followed. A non-200 status surfaces as a `https-fetch-failed` Tier-3 result with `reason: "http-<status>"`.
+- The verifier follows the same redirect-manual posture as `xrpl.js` (B2.8 / DA §3): a 30x response is treated as a hard failure, not silently followed. A `404` means the issuer has no completed Bitcoin proof for this bundle yet (the OpenTimestamps attestation typically takes hours) and surfaces as a `not-found` Tier-3 result with `reason: "proof-not-yet-available"`. Any other non-200 status surfaces as a `https-fetch-failed` Tier-3 result with `reason: "http-<status>"`.
 
 The response body MUST be a JSON object with the following shape (additional fields ignored):
 
 | Field | Type | Required | Purpose |
 |---|---|---|---|
-| `otsProofBase64` | string (base64) | Yes | The standard OpenTimestamps `.ots` proof bytes for the Bitcoin batch root, base64-encoded. The verifier runs OTS verification locally on these bytes. |
+| `otsProofBase64` | string (base64) | Yes | The OpenTimestamps proof for the Bitcoin batch root, base64-encoded: either a complete detached `.ots` file (whose file digest MUST equal the derived Merkle root) or the bare timestamp that commits to that root, without the detached-file header (what FleetFusion serves). A verifier MUST accept both; it treats a bare timestamp as a detached file whose SHA-256 file digest is the derived Merkle root. The verifier runs OTS verification locally on these bytes. |
 | `merkleProofJson` | string (JSON) | Yes | Canonical JSON of the per-event Merkle branch (the issuer's `SecureAnchor.MerkleProofJson`). The verifier reapplies the branch to the event's `bundleHash` to derive the batch Merkle root that OTS attests. |
 | `eventId` | string | Optional | If present, MUST equal the manifest's `eventId` (case-insensitive match). Misrouted responses fail with `https-response-invalid: eventId-mismatch`. |
 | `bundleHash` | string | Optional | If present, MUST equal the matched `bundleHash` (case-insensitive match). Misrouted responses fail with `https-response-invalid: bundleHash-mismatch`. |
 
 The verifier MUST validate the response shape (presence + base64 / non-empty string types) before any further processing. Failure modes return a `Tier-3` result of `{ status: 'https-response-invalid', reason: '<code>' }`; Tiers 1 + 2 still pass.
 
-After the shape checks the verifier MUST parse `merkleProofJson` as a branch array (`https-response-invalid: merkle-proof-not-json` / `merkle-proof-not-array` otherwise), reapply it to the verified `bundleHash` (a malformed step yields `invalid-merkle-branch`) and run OTS verification of `otsProofBase64` against the derived root. Tier-3 is `verified` only when that OTS verification succeeds with a Bitcoin attestation. When it cannot be completed (for example the OTS library is not available, the proof digest does not match the derived root, or no Bitcoin attestation is found) the result is `{ status: 'proof-retrieved-unverified', reason: '<code>' }`. A retrieved proof that has only passed shape checks MUST NOT be reported as verified.
+After the shape checks the verifier MUST parse `merkleProofJson` as a branch array (`https-response-invalid: merkle-proof-not-json` / `merkle-proof-not-array` otherwise), reapply it to the verified `bundleHash` (a malformed step yields `invalid-merkle-branch`) and run OTS verification of `otsProofBase64` against the derived root. Tier-3 is `verified` only when that OTS verification succeeds with a Bitcoin attestation. When it cannot be completed (for example the OTS library is not available, the proof cannot be parsed, the proof digest does not match the derived root, or no Bitcoin attestation is found) the result is `{ status: 'proof-retrieved-unverified', reason: '<code>' }`. A retrieved proof that has only passed shape checks MUST NOT be reported as verified.
 
 ## 10. SecureFusion ledger (Azure SQL)
 
