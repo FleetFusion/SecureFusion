@@ -10,13 +10,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - Spec matches the anchors FleetFusion has produced since launch:
-  - An anchor is an `AccountSet` or a self-pay `Payment` from the registry account (memo-format §2). Reference verifier reason `tx-not-payment` is replaced by `tx-type-unsupported`.
+  - An anchor is a no-op `AccountSet` from the registry account (memo-format §2). A self-pay XRP `Payment` is rejected by rippled (`temREDUNDANT`), so it is no longer described as a producer option; verifiers may still accept it as a legacy shape. Reference verifier reason `tx-not-payment` is replaced by `tx-type-unsupported`.
   - `SF1.bundle` bytes 32–47 are the `anchorId`, which identifies the anchor, not the event (memo-format §3.2). The `anchorId == eventId` check (formerly step 10, reason `bundle-event-id-mismatch`) is removed; it rejected every production anchor. `decodeBundleMemo` returns `anchorId` and keeps `eventId` as a deprecated alias.
-  - The `SF1.event` size limit is stated exactly: at most 795 bytes of canonical JSON. Events that do not fit are anchored as several independent parts sharing `eventId` (memo-format §4.1).
+  - The `SF1.event` size limit is stated exactly: at most 795 bytes of canonical JSON (memo-format §4).
   - FleetFusion runs in `bitcoinProofMode: "https"`; `xrpl-sf1ots` is no longer described as its default.
   - Duplicate-anchor discovery matches on `anchorId` and scans `AccountSet` anchors too.
+- Reference verifier: in `https` proof mode the Bitcoin tier is `verified` only when the Merkle branch and the OpenTimestamps proof verify locally; otherwise it is `proof-retrieved-unverified` with a reason. The `verified-via-https` status is removed.
 
 ### Added
+- Protocol provision for events whose manifest exceeds 795 bytes: the producer anchors them as several independent parts sharing `eventId` (memo-format §4.1). The FleetFusion producer implementation of this split is pending; current FleetFusion anchors are single-part.
 - FleetFusion mainnet registry entry in the reference verifier, matching the public verifier's trust anchor.
 - Test that verifies a real FleetFusion mainnet anchor with the reference verifier.
 

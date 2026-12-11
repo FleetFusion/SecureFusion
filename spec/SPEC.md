@@ -188,7 +188,7 @@ The omit rule is what makes signerKeyId backward-compatible: Phase 1 anchors tha
 
 ### 7.1 XRP Ledger — instant tier
 
-The XRP Ledger is used for the per-event, near-real-time anchor. Each event is anchored as a single transaction from the SecureFusion source account — an `AccountSet` (what FleetFusion submits) or a self-pay `Payment`; see memo-format §2 — carrying **exactly three** Memo entries that fully describe the event. An event whose manifest is too large for one transaction is anchored as several independent parts (memo-format §4.1).
+The XRP Ledger is used for the per-event, near-real-time anchor. Each event is anchored as a single transaction from the SecureFusion source account — a no-op `AccountSet`; see memo-format §2 (a self-pay XRP `Payment` is rejected by rippled with `temREDUNDANT` and survives only as a legacy shape some verifiers accept) — carrying **exactly three** Memo entries that fully describe the event. An event whose manifest is too large for one transaction is anchored as several independent parts (memo-format §4.1).
 
 **Why XRPL:**
 - **Rich memo capacity.** rippled accepts up to 1024 bytes of serialised `Memos` per transaction. After the fixed SF1 overhead that leaves 795 bytes for the canonical event manifest (memo-format §4) — enough to anchor the bundleHash *and* the full event record on chain, splitting only events with many channels into parts.
@@ -201,9 +201,7 @@ The XRP Ledger is used for the per-event, near-real-time anchor. Each event is a
 
 ```
 Transaction:
-  TransactionType: AccountSet               (or a self-pay Payment with
-                                             Destination = Account and a
-                                             symbolic Amount; memo-format §2)
+  TransactionType: AccountSet               (no-op, no Destination; memo-format §2)
   Account:         <SecureFusion account>
   Fee:             12                       (drops; producer-clamped to MaxFeeDrops)
 
@@ -413,9 +411,11 @@ After the shape checks the verifier MUST parse `merkleProofJson` as a branch arr
 ### 10.1 Tables (ABP entity sketches)
 
 ```
-SecureEvent
+SecureEvent                                (one row per anchor / part)
   Id (Guid, PK)
-  EventId (Guid, unique)
+  EventId (Guid; repeats across the parts of one event, memo-format §4.1)
+  PartIndex (byte, 0-based)
+  unique (EventId, PartIndex)
   TenantId
   BundleHash (char(64))
   ManifestJson (nvarchar(max))

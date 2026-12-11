@@ -8,7 +8,7 @@
 
 ## 1. Overview
 
-A SecureFusion anchor on the XRP Ledger is a single transaction from the SecureFusion source account — an `AccountSet` or a self-pay `Payment` (§2) — carrying **exactly three** Memo entries that together describe a single video event, or one part of it when the event is too large for one anchor (§4.1).
+A SecureFusion anchor on the XRP Ledger is a single transaction from the SecureFusion source account — a no-op `AccountSet` (§2) — carrying **exactly three** Memo entries that together describe a single video event, or one part of it when the event is too large for one anchor (§4.1).
 
 | Memo | Type | MemoFormat | Purpose |
 |---|---|---|---|
@@ -30,9 +30,7 @@ This is locked by SPEC §7.1; see also the §8 threat model for replay considera
 
 ## 2. Transaction shell
 
-Two transaction shells carry an SF1 anchor. Verifiers MUST accept both and MUST reject any other `TransactionType`.
-
-**`AccountSet`** — what FleetFusion's producer submits. It changes no account settings and moves no value:
+Producers MUST submit an SF1 anchor as a no-op **`AccountSet`** from the SecureFusion source account. It changes no account settings and moves no value:
 
 ```
 {
@@ -44,25 +42,9 @@ Two transaction shells carry an SF1 anchor. Verifiers MUST accept both and MUST 
 }
 ```
 
-An `AccountSet` anchor MUST NOT carry a `Destination`.
+An `AccountSet` anchor MUST NOT carry a `Destination`. The transaction is signed by the SecureFusion XRPL account key.
 
-**Self-pay `Payment`**:
-
-```
-{
-  "TransactionType": "Payment",
-  "Account":         "<SecureFusion source account>",
-  "Destination":     "<SecureFusion source account>",
-  "Amount":          "10",
-  "Fee":             "12",
-  "Sequence":        <ledger-managed>,
-  "Memos":           [ <Memo 1>, <Memo 2>, <Memo 3> ]
-}
-```
-
-The `Amount` is symbolic (10 drops, configurable via the producer's `SelfPayDrops` option); the source and destination accounts are the same, so no value transfer occurs. For a `Payment` the verifier MUST assert `Account == Destination`.
-
-Either way the transaction is signed by the SecureFusion XRPL account key, and the anchor is the memo set: both shells are verified identically from §7 step 3 onward.
+**Legacy self-pay `Payment` (verifier compatibility only).** Earlier drafts described the anchor as an XRP `Payment` from the source account to itself. rippled rejects such a transaction with `temREDUNDANT` (`Account == Destination`), so it can never be validated and producers MUST NOT use it. Verifiers MAY continue to accept the legacy shape (`TransactionType == "Payment"` with `Account == Destination`) for compatibility with tooling written against those drafts, and MUST reject any other `TransactionType`. The anchor is the memo set: an accepted shell is verified identically from §7 step 3 onward.
 
 ## 3. Memo 1: `SF1.bundle`
 
@@ -135,9 +117,11 @@ When an event's channels do not fit one manifest, the producer anchors it as sev
 - Each part is a complete, ordinary SF1 anchor: three memos, its own manifest, `bundleHash`, `anchorId` and signature.
 - All parts carry the same `eventId`, `vehicleEventId` and other event-level fields; each part's `channels` is a subset of the event's channels, and every channel appears in exactly one part.
 - `channelCount` in each part's `SF1.bundle` is the number of channels in that part's manifest.
-- Producers SHOULD use as few parts as fit and SHOULD order channels deterministically (FleetFusion orders by `channelId`).
+- Producers SHOULD use as few parts as fit and SHOULD order channels deterministically (for example by `channelId`).
 
 v1 verifiers need no special handling: each part verifies on its own (§7), and a video file verifies against the part whose manifest lists its SHA-256. v1 puts no cross-part link on chain; parts of one event are recognised by their shared `eventId`.
+
+This is a protocol provision. The FleetFusion producer implementation is pending: FleetFusion does not split events yet, so its current anchors are single-part.
 
 **Memo fields:**
 
@@ -210,7 +194,7 @@ SecureFusion v1 defines a single value: every anchor emitted by a v1 producer ca
 To verify a SecureFusion anchor on the XRPL:
 
 1. Fetch the validated transaction by hash from any rippled node. The verifier is given a tx hash; it does not discover anchors (see SPEC §8 for the duplicate-anchor warning path).
-2. Confirm the transaction shell (§2): either `TransactionType == "AccountSet"` with no `Destination`, or `TransactionType == "Payment"` with `Account == Destination`; and `Account == <published SecureFusion source account>`.
+2. Confirm the transaction shell (§2): `TransactionType == "AccountSet"` with no `Destination` (or, if the verifier accepts the legacy shape, `TransactionType == "Payment"` with `Account == Destination`); and `Account == <published SecureFusion source account>`.
 3. Confirm the registry entry for that account matches the network of the rippled node (mainnet vs testnet — see SPEC §9).
 4. Confirm the transaction's confirmation time is at or before the registry entry's `revokedAt` (if any). Post-revocation transactions MUST be rejected.
 5. Locate the three memos by `MemoType`, case-sensitive. Verify the memo set is **exactly** `{SF1.bundle, SF1.event, SF1.sig}`, no duplicates, no extras, no missing entries.
