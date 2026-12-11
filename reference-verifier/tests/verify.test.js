@@ -99,12 +99,12 @@ function memo(type, format, dataBuf) {
   };
 }
 
-function buildAnchorTx(manifest, { account, seed = SF1_TEST_APP_SEED } = {}) {
+function buildAnchorTx(manifest, { account, seed = SF1_TEST_APP_SEED, anchorId } = {}) {
   const eventBytes = canonicalise(manifest);
   const bundleHash = createHash('sha256').update(eventBytes).digest('hex');
   const bundleBytes = encodeBundleMemo({
     bundleHash,
-    eventId: manifest.eventId,
+    anchorId: anchorId ?? manifest.eventId,
     ingestSourceCode: INGEST_SOURCE_CODES[manifest.ingestSource],
     channelCount: manifest.channels.length,
   });
@@ -227,10 +227,10 @@ test('tamper: extra memo (4 total) -> memo-extra', async () => {
   assert.equal(result.reason, 'memo-extra');
 });
 
-test('tamper: mutated bundle eventId byte -> bundle-event-id-mismatch', async () => {
+test('tamper: mutated bundle anchorId byte -> signature-invalid', async () => {
   const manifest = buildManifest();
   const tx = buildAnchorTx(manifest, { account: ACCOUNT });
-  // Flip a byte in the eventId range of SF1.bundle (bytes 32..47).
+  // Flip a byte in the anchorId range of SF1.bundle (bytes 32..47).
   const bundleHex = tx.Memos[0].Memo.MemoData;
   const bundleBuf = Buffer.from(bundleHex, 'hex');
   bundleBuf[40] ^= 0xff;
@@ -241,10 +241,53 @@ test('tamper: mutated bundle eventId byte -> bundle-event-id-mismatch', async ()
     tx,
   });
   assert.equal(result.verified, false);
-  assert.equal(result.reason, 'bundle-event-id-mismatch');
+  assert.equal(result.reason, 'signature-invalid');
 });
 
-test('tamper: TransactionType != Payment -> tx-not-payment', async () => {
+test('anchorId different from manifest.eventId verifies (memo-format §3.2)', async () => {
+  const manifest = buildManifest();
+  const anchorId = '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0';
+  const tx = buildAnchorTx(manifest, { account: ACCOUNT, anchorId });
+  const result = await verifyManifest({
+    manifest,
+    txHash: 'A'.repeat(64),
+    tx,
+  });
+  assert.equal(result.verified, true, `unexpected failure: ${result.reason}`);
+  assert.equal(result.bundle.anchorId, anchorId);
+  assert.notEqual(result.bundle.anchorId, manifest.eventId);
+});
+
+test('AccountSet shell from the registry account verifies (memo-format §2)', async () => {
+  const manifest = buildManifest();
+  const tx = buildAnchorTx(manifest, { account: ACCOUNT });
+  tx.TransactionType = 'AccountSet';
+  delete tx.Destination;
+  delete tx.Amount;
+  const result = await verifyManifest({
+    manifest,
+    txHash: 'A'.repeat(64),
+    tx,
+  });
+  assert.equal(result.verified, true, `unexpected failure: ${result.reason}`);
+});
+
+test('tamper: AccountSet carrying a Destination -> account-not-self-pay', async () => {
+  const manifest = buildManifest();
+  const tx = buildAnchorTx(manifest, { account: ACCOUNT });
+  tx.TransactionType = 'AccountSet';
+  tx.Destination = 'rDIFFERENT';
+  delete tx.Amount;
+  const result = await verifyManifest({
+    manifest,
+    txHash: 'A'.repeat(64),
+    tx,
+  });
+  assert.equal(result.verified, false);
+  assert.equal(result.reason, 'account-not-self-pay');
+});
+
+test('tamper: TransactionType not AccountSet or Payment -> tx-type-unsupported', async () => {
   const manifest = buildManifest();
   const tx = buildAnchorTx(manifest, { account: ACCOUNT });
   tx.TransactionType = 'OfferCreate';
@@ -254,7 +297,7 @@ test('tamper: TransactionType != Payment -> tx-not-payment', async () => {
     tx,
   });
   assert.equal(result.verified, false);
-  assert.equal(result.reason, 'tx-not-payment');
+  assert.equal(result.reason, 'tx-type-unsupported');
 });
 
 test('tamper: Account != Destination -> account-not-self-pay', async () => {

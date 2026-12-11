@@ -38,7 +38,7 @@ export function hashCanonical(manifest) {
   return sha256Hex(bytes);
 }
 
-/** Maximum drops permitted in the SF1 self-pay anchor tx (1 XRP). */
+/** Maximum drops permitted in an SF1 self-pay Payment anchor. */
 const MAX_ANCHOR_DROPS = 100;
 
 /**
@@ -54,12 +54,14 @@ const MAX_ANCHOR_DROPS = 100;
  *                                      (D5; surfaced when the caller tells
  *                                      us which network `tx` came from)
  *   - registry-revoked               : tx confirmed after revokedAt (D10)
- *   - tx-not-payment                 : TransactionType != Payment
- *   - account-not-self-pay           : Account != Destination
- *   - tx-amount-out-of-range         : Amount drops not in [1, MAX_ANCHOR_DROPS]
+ *   - tx-type-unsupported            : not an AccountSet or a Payment
+ *                                      (memo-format §2)
+ *   - account-not-self-pay           : Payment with Account != Destination,
+ *                                      or AccountSet carrying a Destination
+ *   - tx-amount-out-of-range         : Payment Amount drops not in
+ *                                      [1, MAX_ANCHOR_DROPS]
  *   - memo-* (see memo.js)           : memo set is malformed
  *   - bundle-decode-failed           : SF1.bundle bytes are not 50-byte header
- *   - bundle-event-id-mismatch       : SF1.bundle.eventIdGuid != manifest.eventId
  *   - bundle-hash-mismatch           : recomputed bundleHash != SF1.bundle.bundleHash
  *   - event-bytes-mismatch           : SF1.event bytes != local canonical bytes
  *   - signature-invalid              : Ed25519 verify returned false
@@ -67,7 +69,7 @@ const MAX_ANCHOR_DROPS = 100;
  * On success, the result also exposes `warnings: []` (D6 / B2.7). The
  * `duplicate-anchor-suspected` warning is populated when an `account_tx`
  * discovery query finds another validated tx from the same account whose
- * SF1.bundle eventIdGuid matches. The discovery query is best-effort,
+ * SF1.bundle anchorId matches. The discovery query is best-effort,
  * runs behind a 2-second timeout, and never blocks or fails the primary
  * verification.
  *
@@ -107,21 +109,28 @@ export async function verifyManifest({
     }
   }
 
-  // (b) XRPL transaction shape checks.
-  if (tx.TransactionType !== 'Payment') {
-    return fail('tx-not-payment', { actual: tx.TransactionType });
-  }
+  // (b) XRPL transaction shape checks (memo-format §2). Two shells are
+  //     valid: an AccountSet from the registry account (what FleetFusion
+  //     anchors with) or a self-pay Payment.
   const account = tx.Account;
-  if (account !== tx.Destination) {
-    return fail('account-not-self-pay', { account, destination: tx.Destination });
-  }
-  const amountDrops = Number(tx.Amount);
-  if (
-    !Number.isFinite(amountDrops) ||
-    amountDrops < 1 ||
-    amountDrops > MAX_ANCHOR_DROPS
-  ) {
-    return fail('tx-amount-out-of-range', { amount: tx.Amount });
+  if (tx.TransactionType === 'AccountSet') {
+    if (tx.Destination !== undefined) {
+      return fail('account-not-self-pay', { account, destination: tx.Destination });
+    }
+  } else if (tx.TransactionType === 'Payment') {
+    if (account !== tx.Destination) {
+      return fail('account-not-self-pay', { account, destination: tx.Destination });
+    }
+    const amountDrops = Number(tx.Amount);
+    if (
+      !Number.isFinite(amountDrops) ||
+      amountDrops < 1 ||
+      amountDrops > MAX_ANCHOR_DROPS
+    ) {
+      return fail('tx-amount-out-of-range', { amount: tx.Amount });
+    }
+  } else {
+    return fail('tx-type-unsupported', { actual: tx.TransactionType });
   }
 
   // Registry lookup.
@@ -172,13 +181,9 @@ export async function verifyManifest({
     return fail('bundle-decode-failed', { detail: String(err.message ?? err) });
   }
 
-  // (d) eventId cross-check.
-  if (bundleDecoded.eventId.toLowerCase() !== String(manifest.eventId).toLowerCase()) {
-    return fail('bundle-event-id-mismatch', {
-      bundle: bundleDecoded.eventId,
-      manifest: manifest.eventId,
-    });
-  }
+  // (d) No cross-check between SF1.bundle.anchorId and manifest.eventId:
+  //     the anchorId identifies the anchor, not the event (memo-format
+  //     §3.2), and both memos are covered by the Ed25519 signature below.
 
   // (e) bundle-hash check: the canonical hash of the SF1.event memo bytes
   //     MUST equal the bundleHash field in SF1.bundle. This catches a
@@ -224,7 +229,7 @@ export async function verifyManifest({
     ? []
     : await detectDuplicateAnchor({
         account,
-        eventId: manifest.eventId,
+        anchorId: bundleDecoded.anchorId,
         txHash,
         rippledUrl,
       });
@@ -757,15 +762,15 @@ function rippleTimeToUnixMs(rippleSeconds) {
  * Best-effort duplicate-anchor discovery (B2.7 / D6).
  *
  * Calls the supplied rippled `account_tx` JSON-RPC method and scans the
- * recent transactions for any *other* validated Payment tx from the same
- * account whose SF1.bundle eventIdGuid matches. Cost: one extra HTTP
+ * recent transactions for any *other* validated anchor tx from the same
+ * account whose SF1.bundle anchorId matches. Cost: one extra HTTP
  * round-trip. Behind a 2s timeout. Network failures, missing memos, and
  * malformed responses are silently swallowed -- this is a SOFT signal,
  * never a hard failure.
  */
-async function detectDuplicateAnchor({ account, eventId, txHash, rippledUrl }) {
+async function detectDuplicateAnchor({ account, anchorId, txHash, rippledUrl }) {
   const warnings = [];
-  if (!account || !eventId) return warnings;
+  if (!account || !anchorId) return warnings;
   try {
     const url = rippledUrl ?? 'https://xrplcluster.com';
     const controller = new AbortController();
@@ -795,10 +800,10 @@ async function detectDuplicateAnchor({ account, eventId, txHash, rippledUrl }) {
       clearTimeout(timer);
     }
     const txs = json?.result?.transactions ?? [];
-    const wantId = String(eventId).toLowerCase();
+    const wantId = String(anchorId).toLowerCase();
     for (const wrapper of txs) {
       const inner = wrapper.tx ?? wrapper.transaction ?? wrapper;
-      if (!inner || inner.TransactionType !== 'Payment') continue;
+      if (!inner || (inner.TransactionType !== 'Payment' && inner.TransactionType !== 'AccountSet')) continue;
       if (inner.hash && inner.hash.toLowerCase() === txHash.toLowerCase()) continue;
       if (wrapper.validated === false) continue;
       const memos = inner.Memos ?? [];
@@ -810,11 +815,11 @@ async function detectDuplicateAnchor({ account, eventId, txHash, rippledUrl }) {
       } catch {
         continue;
       }
-      if (decoded.eventId && decoded.eventId.toLowerCase() === wantId) {
+      if (decoded.anchorId && decoded.anchorId.toLowerCase() === wantId) {
         warnings.push({
           code: 'duplicate-anchor-suspected',
           message:
-            `multiple anchors found for eventId ${eventId} -- ` +
+            `multiple anchors found for anchorId ${anchorId} -- ` +
             `re-anchor detected (other tx: ${inner.hash ?? '?'})`,
           otherTxHash: inner.hash ?? null,
         });

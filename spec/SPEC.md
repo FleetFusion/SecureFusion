@@ -188,10 +188,10 @@ The omit rule is what makes signerKeyId backward-compatible: Phase 1 anchors tha
 
 ### 7.1 XRP Ledger — instant tier
 
-The XRP Ledger is used for the per-event, near-real-time anchor. Each event is anchored as a single Payment transaction (sent from the SecureFusion source account back to itself) carrying **exactly three** Memo entries that fully describe the event.
+The XRP Ledger is used for the per-event, near-real-time anchor. Each event is anchored as a single transaction from the SecureFusion source account — an `AccountSet` (what FleetFusion submits) or a self-pay `Payment`; see memo-format §2 — carrying **exactly three** Memo entries that fully describe the event. An event whose manifest is too large for one transaction is anchored as several independent parts (memo-format §4.1).
 
 **Why XRPL:**
-- **Rich memo capacity.** Each transaction supports up to 3 Memo entries. `MemoData` is hex-encoded and effectively bounded by the ~1KB transaction-size limit, giving us roughly 900 bytes total — enough to anchor the bundleHash *and* the full event record on chain in one transaction.
+- **Rich memo capacity.** rippled accepts up to 1024 bytes of serialised `Memos` per transaction. After the fixed SF1 overhead that leaves 795 bytes for the canonical event manifest (memo-format §4) — enough to anchor the bundleHash *and* the full event record on chain, splitting only events with many channels into parts.
 - **Fast finality.** 3–5 second consensus, no priority fee bidding.
 - **Predictable cost.** ~10 drops per transaction (~$0.0000139 today). No surge pricing under our load.
 - **Stable network.** XRPL has run continuously since 2012 with no major outages.
@@ -201,10 +201,10 @@ The XRP Ledger is used for the per-event, near-real-time anchor. Each event is a
 
 ```
 Transaction:
-  TransactionType: Payment
+  TransactionType: AccountSet               (or a self-pay Payment with
+                                             Destination = Account and a
+                                             symbolic Amount; memo-format §2)
   Account:         <SecureFusion account>
-  Destination:     <SecureFusion account>   (self-pay)
-  Amount:          10                       (10 drops, configurable via SelfPayDrops)
   Fee:             12                       (drops; producer-clamped to MaxFeeDrops)
 
   Memos: [
@@ -213,9 +213,10 @@ Transaction:
       MemoFormat: "application/octet-stream"
       MemoData:   <hex of 50-byte payload>
         bundleHash       (32 bytes)
-        eventIdGuid      (16 bytes — see memo-format §3.1 for byte order)
+        anchorId         (16 bytes — identifies the anchor, not the event;
+                          memo-format §3.2, byte order §3.1)
         ingestSourceCode (1 byte: v1 only defines fleetfusion=0x01; see memo-format §6)
-        channelCount     (1 byte, 1..255)
+        channelCount     (1 byte, 1..255; channels in this manifest)
     },
     {
       MemoType:   "SF1.event"       (case-sensitive)
@@ -274,11 +275,11 @@ How the Bitcoin tier reaches a third-party verifier is configurable per provider
 
 | Mode | Meaning | Verifier behaviour |
 |---|---|---|
-| `xrpl-sf1ots` | Provider publishes a per-event SF1.ots upgrade tx to XRPL after the OTS proof is upgraded with a Bitcoin block attestation. **FleetFusion default.** | Scan for the sibling SF1.ots tx by `bundleHash` → fetch Merkle branch + OTS proof from XRPL memos → run OTS verify → render Tier-3 result. Fully trustless. See §7.2.2 for the scan procedure. |
-| `https` | Provider exposes the OTS proof + Merkle branch via a documented HTTPS URL pattern. | Substitute placeholders into `bitcoinProofUrlTemplate` (see §9.4) → fetch JSON → run OTS verify locally. Trust degrades to "trust the issuer's HTTPS endpoint" — cryptographic verification still local. |
+| `xrpl-sf1ots` | Provider publishes a per-event SF1.ots upgrade tx to XRPL after the OTS proof is upgraded with a Bitcoin block attestation. | Scan for the sibling SF1.ots tx by `bundleHash` → fetch Merkle branch + OTS proof from XRPL memos → run OTS verify → render Tier-3 result. Fully trustless. See §7.2.2 for the scan procedure. |
+| `https` | Provider exposes the OTS proof + Merkle branch via a documented HTTPS URL pattern. **FleetFusion's mode.** | Substitute placeholders into `bitcoinProofUrlTemplate` (see §9.4) → fetch JSON → run OTS verify locally. Trust degrades to "trust the issuer's HTTPS endpoint" — cryptographic verification still local. |
 | `none` | Provider does not expose a Bitcoin tier at all. | Skip Tier-3. Render "Bitcoin attestation not provided by this issuer" — Tiers 1 + 2 still pass; the verifier MUST NOT fail the overall result. |
 
-The mode is per-provider, not per-event. A provider runs in exactly one mode at a time; switching modes is a registry update (§9). The motivation for `https` and `none` is cost: the SF1.ots tx is one extra XRPL transaction per anchored event, which a smaller adopter may not want to pay for.
+The mode is per-provider, not per-event. A provider runs in exactly one mode at a time; switching modes is a registry update (§9). The motivation for `https` and `none` is cost: the SF1.ots tx is one extra XRPL transaction per anchored event, which a smaller adopter may not want to pay for. FleetFusion runs in `https` mode and does not publish SF1.ots transactions; its proofs are served from `https://api.fleetfusion.ai/api/secure-fusion/proofs/{bundleHash}`.
 
 #### 7.2.2 `xrpl-sf1ots` scan procedure (Phase 4)
 
@@ -323,10 +324,10 @@ A v1 verifier is given a single XRPL transaction hash and asked whether it is a 
 
 **Replay across accounts.** Each registry entry pins one `appPublicKey` to one XRPL account. A tx replayed under a different account fails Ed25519 verification because the public key is per-account. Reason code: `signature-invalid`.
 
-**Re-anchor under the same account.** The same `eventIdGuid` may legally appear in two validated XRPL transactions from the same registry account — for example because the producer retried after a transient failure but the original tx eventually validated. v1 stance:
+**Re-anchor under the same account.** The same `anchorId` (memo-format §3.2) may legally appear in two validated XRPL transactions from the same registry account — for example because the producer retried after a transient failure but the original tx eventually validated. v1 stance:
 
 - The primary verify path on the supplied tx still passes if all other checks pass. The supplied tx is genuine.
-- The verifier MAY perform a best-effort `account_tx` lookup (rate-limit-aware, must not block primary verify) to find other validated txs from the same account whose decoded `SF1.bundle.eventIdGuid` is identical to the supplied tx's.
+- The verifier MAY perform a best-effort `account_tx` lookup (rate-limit-aware, must not block primary verify) to find other validated txs from the same account whose decoded `SF1.bundle.anchorId` is identical to the supplied tx's. Parts of one event (memo-format §4.1) share `eventId` but not `anchorId`, so they never raise this warning.
 - If another tx is found, the verifier surfaces a `duplicate-anchor-suspected` warning in the result's `warnings: []` array. The warning is informational; the consumer decides how to react.
 - If the lookup itself fails (rate-limit, network, or unsupported endpoint), the verifier emits a different diagnostic warning and continues.
 
@@ -375,7 +376,9 @@ A bundled v1 verifier release implicitly trusts the registry it shipped with. Op
 
 ### 9.4 Demo (testnet) entry
 
-The bundled `testnet` entry's `appPublicKey` is derived from the deterministic seed `SF1_TEST_APP_SEED` (bytes `0x00..0x1F`, see [conformance/README.md](../conformance/README.md)). It exists for end-to-end conformance testing only and MUST NEVER be used to anchor production data. Its `organisation` field is hard-coded to start with `"TESTNET — DEMO ONLY"`, and its `bitcoinProofMode` is `"xrpl-sf1ots"` (FleetFusion default) so a verifier writing an audit log surfaces the demo-ness explicitly.
+The bundled `testnet` entry's `appPublicKey` is derived from the deterministic seed `SF1_TEST_APP_SEED` (bytes `0x00..0x1F`, see [conformance/README.md](../conformance/README.md)). It exists for end-to-end conformance testing only and MUST NEVER be used to anchor production data. Its `organisation` field is hard-coded to start with `"TESTNET — DEMO ONLY"`, and its `bitcoinProofMode` is `"xrpl-sf1ots"` so the verifier keeps test coverage for that mode; a verifier writing an audit log surfaces the demo-ness explicitly.
+
+The bundled `mainnet` entry is FleetFusion's production account `rNY2jMzs3kNZ5UswvXfj48HSpMiMGSGAkG` (app key `platform-2026-04`, `bitcoinProofMode: "https"`), the same trust anchor the public verifier at securefusion.org ships.
 
 ### 9.5 `bitcoinProofUrlTemplate` grammar (normative, applies when `bitcoinProofMode === "https"`)
 

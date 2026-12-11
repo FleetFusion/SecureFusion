@@ -70,14 +70,14 @@ The standard defends against several distinct adversary classes.
 
 ### 3.6 Replay / re-anchor adversary
 
-**Capability:** discovers a valid SecureFusion anchor on chain and tries to reuse it (replay) or anchors the same `eventIdGuid` twice (re-anchor) to manufacture confusion in the ledger.
+**Capability:** discovers a valid SecureFusion anchor on chain and tries to reuse it (replay) or anchors the same `anchorId` twice (re-anchor) to manufacture confusion in the ledger.
 
 **Defended (replay across accounts):** the registry pins each compliant `appPublicKey` to a specific XRPL account. A replay under a different account fails at signature verification because the Ed25519 public key is per-account.
 
 **Defended (re-anchor under same account):** v1 verifier behaviour:
 
 - The verifier is given a single tx hash and asked to verify it. The verify path itself does NOT scan the ledger.
-- After the primary verify succeeds, the verifier MAY perform a best-effort `account_tx` lookup on the rippled host to find other validated txs from the same registry account whose `SF1.bundle.eventIdGuid` is identical.
+- After the primary verify succeeds, the verifier MAY perform a best-effort `account_tx` lookup on the rippled host to find other validated txs from the same registry account whose `SF1.bundle.anchorId` is identical.
 - If another tx is found, the verifier surfaces a `duplicate-anchor-suspected` warning in the result's `warnings: []` array. **This is a warning, not a failure.** The supplied tx still verifies; the warning lets the consumer decide whether to investigate.
 - The lookup is rate-limit-aware and never blocks the primary verify path. If the rippled call fails, the warning is omitted and a separate diagnostic warning is emitted.
 

@@ -8,7 +8,7 @@
 
 ## 1. Overview
 
-A SecureFusion anchor on the XRP Ledger is a single `Payment` transaction sent from the SecureFusion source account back to itself, carrying **exactly three** Memo entries that together describe a single video event.
+A SecureFusion anchor on the XRP Ledger is a single transaction from the SecureFusion source account — an `AccountSet` or a self-pay `Payment` (§2) — carrying **exactly three** Memo entries that together describe a single video event, or one part of it when the event is too large for one anchor (§4.1).
 
 | Memo | Type | MemoFormat | Purpose |
 |---|---|---|---|
@@ -30,6 +30,24 @@ This is locked by SPEC §7.1; see also the §8 threat model for replay considera
 
 ## 2. Transaction shell
 
+Two transaction shells carry an SF1 anchor. Verifiers MUST accept both and MUST reject any other `TransactionType`.
+
+**`AccountSet`** — what FleetFusion's producer submits. It changes no account settings and moves no value:
+
+```
+{
+  "TransactionType": "AccountSet",
+  "Account":         "<SecureFusion source account>",
+  "Fee":             "12",
+  "Sequence":        <ledger-managed>,
+  "Memos":           [ <Memo 1>, <Memo 2>, <Memo 3> ]
+}
+```
+
+An `AccountSet` anchor MUST NOT carry a `Destination`.
+
+**Self-pay `Payment`**:
+
 ```
 {
   "TransactionType": "Payment",
@@ -42,7 +60,9 @@ This is locked by SPEC §7.1; see also the §8 threat model for replay considera
 }
 ```
 
-The transaction is signed by the SecureFusion XRPL account key. The `Amount` is symbolic (10 drops, configurable via the producer's `SelfPayDrops` option); the source and destination accounts are the same, so no value transfer occurs. The verifier MUST assert `Account == Destination`.
+The `Amount` is symbolic (10 drops, configurable via the producer's `SelfPayDrops` option); the source and destination accounts are the same, so no value transfer occurs. For a `Payment` the verifier MUST assert `Account == Destination`.
+
+Either way the transaction is signed by the SecureFusion XRPL account key, and the anchor is the memo set: both shells are verified identically from §7 step 3 onward.
 
 ## 3. Memo 1: `SF1.bundle`
 
@@ -55,9 +75,9 @@ A compact binary header — fixed structure, fast to parse without JSON.
 | Offset | Length | Field | Type |
 |---|---|---|---|
 | 0  | 32 | `bundleHash`       | SHA-256 over the canonical bytes of Memo 2's payload |
-| 32 | 16 | `eventIdGuid`      | Event ID as the 16-byte UUID (see §3.1 for byte order) |
+| 32 | 16 | `anchorId`         | Producer-assigned anchor identifier as a 16-byte UUID (see §3.2 for meaning, §3.1 for byte order) |
 | 48 | 1  | `ingestSourceCode` | Source code (see §6) |
-| 49 | 1  | `channelCount`     | Number of video channels in the event (1 to 255) |
+| 49 | 1  | `channelCount`     | Number of video channels in this anchor's manifest (1 to 255) |
 
 **Memo fields:**
 
@@ -79,7 +99,7 @@ A compact binary header — fixed structure, fast to parse without JSON.
 
 FleetFusion's reference producer (`SecureManifestBuilder` + `RippledXrpAnchorClient`) uses **.NET `Guid.ToByteArray()` byte order** — a mixed-endian layout where the first three fields (`Data1` 4 bytes, `Data2` 2 bytes, `Data3` 2 bytes) are little-endian and the trailing 8 bytes are written verbatim. Sample reproductions in C#, Java, JS, etc., MUST mirror this layout exactly to produce matching bundle bytes.
 
-For the `eventId` string `aabbccdd-eeff-0011-2233-445566778899`, the on-chain 16-byte sequence is:
+For the `anchorId` string `aabbccdd-eeff-0011-2233-445566778899`, the on-chain 16-byte sequence is:
 
 ```
 DD CC BB AA   FF EE   11 00   22 33 44 55 66 77 88 99
@@ -89,6 +109,15 @@ Data1 (LE)    Data2   Data3   Data4 (verbatim)
 
 This differs from RFC 4122 big-endian. Implementers porting from a system that uses RFC 4122 byte order MUST byte-swap the first three fields before building `SF1.bundle`. The conformance vectors in [conformance/vectors/](../conformance/vectors/) freeze this convention.
 
+### 3.2 `anchorId`
+
+`anchorId` identifies the anchor, not the event. The producer assigns it to the record it seals and anchors (FleetFusion uses the id of its per-anchor sealing record), so:
+
+- a retry or re-anchor of the same sealed record carries the same `anchorId` (SPEC §8);
+- each part of an event split across several anchors (§4.1) has its own `anchorId`, while all parts share the manifest's `eventId`.
+
+`anchorId` is NOT the manifest's `eventId`, and verifiers MUST NOT require the two to be equal. Both memos are covered by the `SF1.sig` signature, so binding them adds no integrity. Earlier drafts named this field `eventIdGuid` and required equality with `eventId`; FleetFusion's production anchors have never satisfied that rule, and verifiers that enforce it reject every production anchor.
+
 ## 4. Memo 2: `SF1.event`
 
 The full canonical event record as JSON.
@@ -97,7 +126,18 @@ The full canonical event record as JSON.
 
 **Canonicalisation:** the JSON must be serialised with sorted keys, no whitespace outside string values, and UTF-8 encoding. This is what makes the bundle hash reproducible. See manifest-format §2 for the rules.
 
-**Size constraint:** the JSON payload is bounded by the XRPL transaction-size limit (~1KB across all memos). v1 manifests fit comfortably under 700 bytes.
+**Size constraint:** rippled rejects a transaction whose serialised `Memos` field exceeds 1024 bytes. With the three SF1 memos, their `MemoType` / `MemoFormat` values, the 50-byte bundle and the 64-byte signature, the fixed overhead is 229 bytes, so the canonical JSON in `SF1.event` MUST NOT exceed **795 bytes** (UTF-8). A single-channel manifest is typically 500–550 bytes; three channels with full metadata can already exceed it. A producer whose manifest would exceed 795 bytes MUST split the event into parts (§4.1) rather than truncate or omit fields.
+
+### 4.1 Events split into parts
+
+When an event's channels do not fit one manifest, the producer anchors it as several independent anchors ("parts"):
+
+- Each part is a complete, ordinary SF1 anchor: three memos, its own manifest, `bundleHash`, `anchorId` and signature.
+- All parts carry the same `eventId`, `vehicleEventId` and other event-level fields; each part's `channels` is a subset of the event's channels, and every channel appears in exactly one part.
+- `channelCount` in each part's `SF1.bundle` is the number of channels in that part's manifest.
+- Producers SHOULD use as few parts as fit and SHOULD order channels deterministically (FleetFusion orders by `channelId`).
+
+v1 verifiers need no special handling: each part verifies on its own (§7), and a video file verifies against the part whose manifest lists its SHA-256. v1 puts no cross-part link on chain; parts of one event are recognised by their shared `eventId`.
 
 **Memo fields:**
 
@@ -170,7 +210,7 @@ SecureFusion v1 defines a single value: every anchor emitted by a v1 producer ca
 To verify a SecureFusion anchor on the XRPL:
 
 1. Fetch the validated transaction by hash from any rippled node. The verifier is given a tx hash; it does not discover anchors (see SPEC §8 for the duplicate-anchor warning path).
-2. Confirm `TransactionType == "Payment"` and `Account == Destination == <published SecureFusion source account>`.
+2. Confirm the transaction shell (§2): either `TransactionType == "AccountSet"` with no `Destination`, or `TransactionType == "Payment"` with `Account == Destination`; and `Account == <published SecureFusion source account>`.
 3. Confirm the registry entry for that account matches the network of the rippled node (mainnet vs testnet — see SPEC §9).
 4. Confirm the transaction's confirmation time is at or before the registry entry's `revokedAt` (if any). Post-revocation transactions MUST be rejected.
 5. Locate the three memos by `MemoType`, case-sensitive. Verify the memo set is **exactly** `{SF1.bundle, SF1.event, SF1.sig}`, no duplicates, no extras, no missing entries.
@@ -178,14 +218,14 @@ To verify a SecureFusion anchor on the XRPL:
 7. Decode Memo 1 and parse the binary header. Confirm length is exactly 50 bytes.
 8. Decode Memo 2 and parse the canonical JSON; schema-validate against [event-manifest.schema.json](../schema/event-manifest.schema.json).
 9. Compute SHA-256 over the canonical bytes of Memo 2's JSON; confirm it matches the `bundleHash` in Memo 1.
-10. Confirm the `eventIdGuid` in Memo 1 matches the `eventId` in Memo 2.
+10. *(No check.)* `anchorId` in Memo 1 is not compared with any manifest field (§3.2). Earlier drafts required it to equal `eventId`; verifiers MUST NOT enforce that.
 11. Confirm `ingestSourceCode` in Memo 1 maps to `ingestSource` in Memo 2 (§6 table).
-12. Confirm `channelCount` in Memo 1 equals `channels.length` in Memo 2.
+12. Confirm `channelCount` in Memo 1 equals `channels.length` in Memo 2 (for a part, the channels of that part — §4.1).
 13. Decode Memo 3 (the signature, 64 bytes).
 14. Verify the Ed25519 signature against the registry entry's `appPublicKey`, with input being the raw bytes of Memos 1 and 2 concatenated.
 15. (Optional) Fetch the candidate video file. Compute SHA-256. Confirm it matches one of the `channels[].sha256` values in the event manifest.
 
-A verification passes only if steps 1–14 succeed.
+A verification passes only if steps 1–14 succeed (step 10 performs no check).
 
 ## 8. Worked example
 
