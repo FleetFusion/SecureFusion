@@ -1,14 +1,12 @@
 {
-  "_comment": "Example SecureFusion XRPL anchor transaction for the single-channel-event.json manifest. Field values shown here are illustrative; real transactions will have sequence, signature, and hash assigned by the network and signing process. The Memos array is the canonical SecureFusion structure.",
-  "TransactionType": "Payment",
+  "_comment": "Example SecureFusion XRPL anchor transaction for the single-channel-event.json manifest: a no-op AccountSet with no Destination (memo-format section 2). Field values shown here are illustrative; real transactions will have sequence, signature, and hash assigned by the network and signing process. The Memos array is the canonical SecureFusion structure.",
+  "TransactionType": "AccountSet",
   "Account": "rSecureFusionPlatformAccountAddressXXXXXXX",
-  "Destination": "rSecureFusionPlatformAccountAddressXXXXXXX",
-  "Amount": "1",
-  "Fee": "10",
+  "Fee": "12",
   "Sequence": 4827193,
   "Memos": [
     {
-      "_meta": "Memo 1: SF1.bundle - 50-byte binary header (hex-encoded). Contains bundleHash || eventId(raw 16-byte UUID) || ingestSource(1) || channelCount(1).",
+      "_meta": "Memo 1: SF1.bundle - 50-byte binary header (hex-encoded). Contains bundleHash(32) || anchorId(16, .NET Guid.ToByteArray() byte order, memo-format section 3.1) || ingestSourceCode(1) || channelCount(1).",
       "Memo": {
         "MemoType": "5346312E62756E646C65",
         "MemoFormat": "6170706C69636174696F6E2F6F637465742D73747265616D",

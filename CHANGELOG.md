@@ -16,7 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - FleetFusion runs in `bitcoinProofMode: "https"`; `xrpl-sf1ots` is no longer described as its default.
   - Duplicate-anchor discovery matches on `anchorId` and scans `AccountSet` anchors too; the `xrpl-sf1ots` scan likewise accepts SF1.ots upgrades carried by an `AccountSet`.
   - `schema/memo-bundle.schema.json` describes the decoder output: `anchorId` is required, `eventId` is a deprecated alias, and `ingestSource` is renamed `ingestSourceCode`.
-  - Producer samples submit the anchor as a no-op `AccountSet`.
+  - Producer samples and `examples/xrpl-transaction.json` submit the anchor as a no-op `AccountSet`.
   - Conformance vectors use the `AccountSet` shell. The legacy self-pay `Payment` is kept in two optional vectors (`v1-good-legacy-payment`, `v1-bad-wrong-account`), and `v1-bad-accountset-destination` covers an `AccountSet` carrying a `Destination`. The vector generator's project file builds again.
 - Reference verifier: in `https` proof mode the Bitcoin tier is `verified` only when the Merkle branch and the OpenTimestamps proof verify locally; otherwise it is `proof-retrieved-unverified` with a reason. The `verified-via-https` status is removed.
 - `otsProofBase64` (SPEC §9.5) may be a complete detached `.ots` file or the bare timestamp committing to the batch Merkle root, which is what FleetFusion serves; verifiers accept both.

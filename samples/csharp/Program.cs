@@ -1,7 +1,7 @@
 // SecureFusion v1.0 (SF1) anchor producer - C# / .NET 8 sample.
 //
 // Mirrors FleetFusion's production builder (SecureManifestBuilder.cs +
-// RippledXrpAnchorClient.cs) exactly:
+// RippledXrpAnchorClient.cs) exactly, except for the anchorId value:
 //   - Utf8JsonWriter with default options (Indented=false, SkipValidation=false)
 //   - Keys written in alphabetical order (no runtime sort - we write them
 //     in the order the schema defines, which is alphabetical by codepoint).
@@ -64,7 +64,7 @@ public static class Program
             var sealResult = SecureManifestEmitter.Emit(manifest);
             var payload = AnchorBuilder.Build(
                 bundleHashHex: sealResult.BundleHash,
-                eventIdGuid: Guid.Parse(manifest.EventId),
+                anchorId: Guid.Parse(manifest.EventId),
                 manifestJson: sealResult.CanonicalJson,
                 ingestSourceCode: SourceCodeFor(manifest.IngestSource),
                 channelCount: (byte)manifest.Channels.Count,
@@ -283,13 +283,13 @@ public static class AnchorBuilder
 {
     public static AnchorPayload Build(
         string bundleHashHex,
-        Guid eventIdGuid,
+        Guid anchorId,
         string manifestJson,
         byte ingestSourceCode,
         byte channelCount,
         byte[] appSeed32)
     {
-        var bundleBytes = BuildBundleMemoBytes(bundleHashHex, eventIdGuid, ingestSourceCode, channelCount);
+        var bundleBytes = BuildBundleMemoBytes(bundleHashHex, anchorId, ingestSourceCode, channelCount);
         var eventBytes = Encoding.UTF8.GetBytes(manifestJson);
         var sigBytes = SignAppMemo(appSeed32, bundleBytes, eventBytes);
 
@@ -304,16 +304,16 @@ public static class AnchorBuilder
     }
 
     /// <summary>
-    /// Build the 50-byte SF1.bundle binary payload. Mirrors RippledXrpAnchorClient
-    /// exactly, including the .NET Guid.ToByteArray() byte order.
+    /// Build the 50-byte SF1.bundle binary payload. Mirrors the RippledXrpAnchorClient
+    /// layout, including the .NET Guid.ToByteArray() byte order.
     /// </summary>
-    public static byte[] BuildBundleMemoBytes(string bundleHashHex, Guid eventIdGuid, byte sourceCode, byte channelCount)
+    public static byte[] BuildBundleMemoBytes(string bundleHashHex, Guid anchorId, byte sourceCode, byte channelCount)
     {
         var hashBytes = Convert.FromHexString(bundleHashHex);
         if (hashBytes.Length != 32)
             throw new ArgumentException($"BundleHash must be 64 hex chars (32 bytes); got {hashBytes.Length}.");
 
-        var guid = eventIdGuid.ToByteArray(); // .NET mixed-endian (matches RippledXrpAnchorClient)
+        var guid = anchorId.ToByteArray(); // .NET mixed-endian (matches RippledXrpAnchorClient)
         var bundle = new byte[32 + 16 + 1 + 1];
         Buffer.BlockCopy(hashBytes, 0, bundle, 0, 32);
         Buffer.BlockCopy(guid, 0, bundle, 32, 16);
