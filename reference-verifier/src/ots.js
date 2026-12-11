@@ -14,6 +14,7 @@ const OTS_HEADER_MAGIC = Buffer.from(
 );
 const OTS_MAJOR_VERSION = 0x01;
 const OTS_OP_SHA256 = 0x08;
+const ESPLORA_TIMEOUT_MS = 10_000;
 
 /**
  * Return the proof as a detached `.ots` file for `digestHex`.
@@ -91,7 +92,9 @@ export async function verifyOtsProof(otsBytes, merkleRootHex, { loadLibrary = lo
       Buffer.from(merkleRootHex, 'hex')
     );
 
-    const result = await ots.verify(stamped, original);
+    const result = await ots.verify(stamped, original, {
+      esplora: { timeout: ESPLORA_TIMEOUT_MS },
+    });
     if (!result || typeof result !== 'object') {
       return { status: 'unresolved', reason: 'ots-no-attestation' };
     }

@@ -61,7 +61,8 @@ test('verifyOtsProof verifies a bare timestamp against the Merkle root with the 
     bitcoin: { blockHeight: 979477, blockTimeUtc: new Date(1765320630 * 1000).toISOString() },
   });
   assert.equal(verifyCalls.length, 1);
-  const [stamped, original] = verifyCalls[0];
+  const [stamped, original, options] = verifyCalls[0];
+  assert.deepEqual(options, { esplora: { timeout: 10_000 } });
   assert.deepEqual(stamped.serialized, detachedFile(ROOT));
   assert.ok(original.op instanceof lib.Ops.OpSHA256);
   assert.equal(Buffer.from(original.fileDigest()).toString('hex'), ROOT);

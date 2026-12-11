@@ -20,7 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Conformance vectors use the `AccountSet` shell. The legacy self-pay `Payment` is kept in two optional vectors (`v1-good-legacy-payment`, `v1-bad-wrong-account`), and `v1-bad-accountset-destination` covers an `AccountSet` carrying a `Destination`. The vector generator's project file builds again.
 - Reference verifier: in `https` proof mode the Bitcoin tier is `verified` only when the Merkle branch and the OpenTimestamps proof verify locally; otherwise it is `proof-retrieved-unverified` with a reason. The `verified-via-https` status is removed.
 - `otsProofBase64` (SPEC §9.5) may be a complete detached `.ots` file or the bare timestamp committing to the batch Merkle root, which is what FleetFusion serves; verifiers accept both.
-- Reference verifier: OpenTimestamps verification passes the original digest to `javascript-opentimestamps` (`verify(stamped, original)`); the single-argument call it made before always threw, so no Bitcoin tier could reach `verified`. OTS verification moves to `src/ots.js`.
+- Reference verifier: OpenTimestamps verification passes the original digest to `javascript-opentimestamps` (`verify(stamped, original)`); the single-argument call it made before always threw, so no Bitcoin tier could reach `verified`. The block-header lookup gets a 10-second explorer timeout instead of the library's 1-second default. OTS verification moves to `src/ots.js`.
+- Reference verifier CLI: stdout carries only the JSON result; library diagnostics go to stderr.
 - Reference verifier: an HTTPS proof endpoint answering `404` yields Tier-3 `not-found` (`proof-not-yet-available`) instead of `https-fetch-failed`.
 
 ### Added
