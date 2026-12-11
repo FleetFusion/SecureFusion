@@ -9,8 +9,9 @@
 //   - Always emit sealedAt and vehicleEventId.
 //   - Omit tenantId / signerKeyId when null or empty (per spec §6.1.7).
 //   - Channel capturedAt / durationMs are emitted only when present.
-//   - SF1.bundle layout: bundleHash(32) || eventIdGuid(16) || sourceCode(1) ||
-//     channelCount(1), 50 bytes total. eventIdGuid uses .NET Guid.ToByteArray()
+//   - SF1.bundle layout: bundleHash(32) || anchorId(16) || sourceCode(1) ||
+//     channelCount(1), 50 bytes total. anchorId (this sample uses the manifest eventId,
+//     spec memo-format 3.2) uses .NET Guid.ToByteArray()
 //     byte order (mixed-endian) to match RippledXrpAnchorClient exactly.
 //   - SF1.sig is Ed25519 over (bundleBytes || eventBytes) using the deterministic
 //     test seed (32 bytes 0x00..0x1F per joint-plan-final §D11).

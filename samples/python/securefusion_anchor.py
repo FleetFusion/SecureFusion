@@ -140,7 +140,7 @@ def encode_bundle_memo(*, bundle_hash: str, event_id: str, ingest_source: str, c
 
     Layout:
       [0:32]   bundleHash
-      [32:48]  eventId (raw 16-byte UUID, big-endian)
+      [32:48]  anchorId (16-byte UUID in .NET Guid byte order; this sample uses eventId)
       [48]     ingestSource code
       [49]     channelCount
     """
@@ -154,7 +154,7 @@ def encode_bundle_memo(*, bundle_hash: str, event_id: str, ingest_source: str, c
 
     out = bytearray(50)
     out[0:32] = bytes.fromhex(bundle_hash)
-    # FleetFusion writes the eventId via .NET Guid.ToByteArray(), which is
+    # FleetFusion writes the 16-byte anchorId via .NET Guid.ToByteArray(), which is
     # little-endian for the first 3 fields. Python's uuid.UUID.bytes_le
     # matches that exact wire format.
     out[32:48] = uuid.UUID(event_id).bytes_le

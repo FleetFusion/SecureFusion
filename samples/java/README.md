@@ -88,7 +88,7 @@ This produces a partial `.ots` proof file. The proof becomes complete once Bitco
 
 - **Replace the embedded `TinyJson` with Jackson or Gson.** The bundled parser exists only to keep the demo free of dependencies for reading example JSON. The canonical writer (`CanonicalJson.serialise`) is hand-rolled because no third-party library reproduces FleetFusion's exact bytes — keep it.
 - **Never call `Instant.toString()` to produce timestamps.** It strips trailing zero-millisecond digits (`...:00Z` instead of `...:00.000Z`) which would diverge from FleetFusion. Use `formatTimestamp(Instant)`.
-- **Never use `UUID.getMostSignificantBits()` to encode the SF1.bundle eventIdGuid.** That gives RFC 4122 big-endian bytes; FleetFusion writes `Guid.ToByteArray()` mixed-endian. Use `toDotNetGuidBytes(uuidStr)`.
+- **Never use `UUID.getMostSignificantBits()` to encode the SF1.bundle anchorId.** That gives RFC 4122 big-endian bytes; FleetFusion writes `Guid.ToByteArray()` mixed-endian. Use `toDotNetGuidBytes(uuidStr)`.
 - **Never load the application Ed25519 key from a file or environment variable in production.** Use AWS CloudHSM, GCP Cloud KMS, or platform-equivalent. The sample uses a deterministic test seed for reproducibility only.
 - **Hash the inbound video bytes BEFORE any processing** — transcoding, watermarking, etc. The SecureFusion guarantee starts at first hash, so first hash must capture original bytes.
 - **Use TicketCreate for high-volume sequencing.** xrpl4j supports ticket-based parallel transaction submission.
@@ -97,7 +97,7 @@ This produces a partial `.ots` proof file. The proof becomes complete once Bitco
 ## What the code does
 
 - `SecureFusionAnchor.buildAnchorPayload(manifest, appSeed32)` — end-to-end: takes a parsed manifest, returns the bundle bytes, the signed memos, and the bundleHash.
-- `SecureFusionAnchor.encodeBundleMemo(bundleHash, eventId, source, channelCount)` — the 50-byte `SF1.bundle` binary header. Calls `toDotNetGuidBytes` for the 16-byte eventIdGuid slot.
+- `SecureFusionAnchor.encodeBundleMemo(bundleHash, eventId, source, channelCount)` — the 50-byte `SF1.bundle` binary header. Calls `toDotNetGuidBytes` for the 16-byte anchorId slot (the sample passes the manifest eventId).
 - `SecureFusionAnchor.toDotNetGuidBytes(uuidStr)` — converts a UUID string to .NET `Guid.ToByteArray()` byte order (Data1/2/3 little-endian, Data4 verbatim) so SF1.bundle is byte-stable across the .NET reference and Java port.
 - `CanonicalJson.serialise(value)` — alpha-sorted, no-whitespace, integer-only canonical JSON.
 - `formatTimestamp(Instant)` — manual `yyyy-MM-dd'T'HH:mm:ss.SSS'Z'` formatter.

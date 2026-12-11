@@ -145,9 +145,9 @@ func encodeBundleMemo(bundleHash, eventID, source string, channelCount int) ([]b
 	if err != nil {
 		return nil, fmt.Errorf("decode eventId: %w", err)
 	}
-	// FleetFusion writes the eventId via .NET Guid.ToByteArray(), which
+	// FleetFusion writes the 16-byte anchorId via .NET Guid.ToByteArray(), which
 	// is little-endian for the first 3 fields. Match that wire format
-	// so cross-language verifiers decode the same eventIdGuid.
+	// so cross-language verifiers decode the same anchorId.
 	dotnet := guidToDotNetBytes(uuidBytes)
 	copy(out[32:48], dotnet)
 

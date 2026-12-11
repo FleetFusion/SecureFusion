@@ -1,6 +1,6 @@
 # SecureFusion v1.0 — C# / .NET 8 anchor producer
 
-A self-contained .NET 8 implementation of the SecureFusion v1 anchor producer. Builds the three SF1 memos for a video event, ready to attach to an XRPL `AccountSet` transaction. Mirrors `FleetAssistant.SecureFusion.SecureManifestBuilder` and `FleetFusion.Functions.Workers.SecureFusion.RippledXrpAnchorClient` byte-for-byte so the demo's output bundleHashes match the values in [examples/test-vectors.json](../../examples/test-vectors.json).
+A self-contained .NET 8 implementation of the SecureFusion v1 anchor producer. Builds the three SF1 memos for a video event, ready to attach to an XRPL `AccountSet` transaction. Mirrors the canonical manifest bytes of `FleetAssistant.SecureFusion.SecureManifestBuilder` and the `SF1.bundle` layout of `FleetFusion.Functions.Workers.SecureFusion.RippledXrpAnchorClient` byte-for-byte, so the demo's output bundleHashes match the values in [examples/test-vectors.json](../../examples/test-vectors.json). The one difference is the 16-byte `anchorId` (spec memo-format §3.2): this sample writes the manifest's `eventId` there, while FleetFusion writes the id of its per-anchor sealing record.
 
 ## Files
 
