@@ -497,15 +497,9 @@ test('bitcoinProofMode "none": tier 1+2 pass, tier 3 not-provided', async () => 
   assert.equal(result.tier3.reason, 'issuer-does-not-provide-bitcoin-tier');
 });
 
-test('bitcoinProofMode "https": fetches OTS proof + Merkle branch via stubbed fetch', async () => {
-  const manifest = buildManifest();
+async function verifyWithHttpsProof(manifest, makeBody) {
   const tx = buildAnchorTx(manifest, { account: ACCOUNT });
-  // Compute the expected bundleHash so the stubbed response can echo it.
-  const expectedBundleHashHex = (() => {
-    const eventBytes = canonicalise(manifest);
-    return createHash('sha256').update(eventBytes).digest('hex');
-  })();
-
+  const bundleHashHex = createHash('sha256').update(canonicalise(manifest)).digest('hex');
   const calls = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url, opts) => {
@@ -513,19 +507,12 @@ test('bitcoinProofMode "https": fetches OTS proof + Merkle branch via stubbed fe
     return {
       status: 200,
       async json() {
-        return {
-          otsProofBase64: 'AAECAwQFBgcICQ==',
-          merkleProofJson: '[{"side":"L","hash":"0".repeat(64)}]',
-          eventId: manifest.eventId,
-          bundleHash: expectedBundleHashHex,
-        };
+        return makeBody(bundleHashHex);
       },
     };
   };
-
-  let result;
   try {
-    result = await withBitcoinProofMode(
+    const result = await withBitcoinProofMode(
       ACCOUNT,
       {
         mode: 'https',
@@ -533,22 +520,65 @@ test('bitcoinProofMode "https": fetches OTS proof + Merkle branch via stubbed fe
       },
       () => verifyManifest({ manifest, txHash: 'A'.repeat(64), tx })
     );
+    return { result, calls, bundleHashHex };
   } finally {
     globalThis.fetch = realFetch;
   }
+}
+
+test('bitcoinProofMode "https": a well-formed proof that cannot be verified locally is not reported as verified', async () => {
+  const manifest = buildManifest();
+  const sibling = '0'.repeat(64);
+  const { result, calls, bundleHashHex } = await verifyWithHttpsProof(manifest, (bundleHash) => ({
+    otsProofBase64: 'AAECAwQFBgcICQ==',
+    merkleProofJson: JSON.stringify([{ side: 'L', hash: sibling }]),
+    eventId: manifest.eventId,
+    bundleHash,
+  }));
+  const inner = createHash('sha256')
+    .update(Buffer.concat([Buffer.from(sibling, 'hex'), Buffer.from(bundleHashHex, 'hex')]))
+    .digest();
+  const expectedRoot = createHash('sha256').update(inner).digest('hex');
 
   assert.equal(result.verified, true, JSON.stringify(result));
   assert.equal(result.bitcoinProofSource, 'https');
-  assert.equal(result.tier3.status, 'verified-via-https');
+  assert.equal(result.tier3.status, 'proof-retrieved-unverified');
+  assert.equal(result.tier3.reason, 'ots-library-not-installed');
+  assert.equal(result.tier3.merkleRoot, expectedRoot);
   assert.equal(result.tier3.otsProofBase64, 'AAECAwQFBgcICQ==');
-  assert.match(result.tier3.merkleProofJson, /^\[/);
   assert.equal(calls.length, 1);
   // Placeholders MUST be substituted into the template.
   assert.ok(calls[0].url.includes(manifest.eventId));
-  assert.ok(calls[0].url.includes(expectedBundleHashHex));
+  assert.ok(calls[0].url.includes(bundleHashHex));
   // redirect: 'manual' MUST be set so a 30x can't bounce verification
   // to an attacker host (parity with xrpl.js).
   assert.equal(calls[0].opts.redirect, 'manual');
+});
+
+test('bitcoinProofMode "https": a malformed Merkle branch -> invalid-merkle-branch', async () => {
+  const manifest = buildManifest();
+  const { result } = await verifyWithHttpsProof(manifest, (bundleHash) => ({
+    otsProofBase64: 'AAECAwQFBgcICQ==',
+    merkleProofJson: JSON.stringify([{ side: 'X', hash: 'zz' }]),
+    eventId: manifest.eventId,
+    bundleHash,
+  }));
+  assert.equal(result.verified, true, JSON.stringify(result));
+  assert.equal(result.tier3.status, 'invalid-merkle-branch');
+  assert.equal(result.tier3.reason, 'merkle-branch-step-0-malformed');
+});
+
+test('bitcoinProofMode "https": a Merkle proof that is not JSON -> https-response-invalid', async () => {
+  const manifest = buildManifest();
+  const { result } = await verifyWithHttpsProof(manifest, (bundleHash) => ({
+    otsProofBase64: 'AAECAwQFBgcICQ==',
+    merkleProofJson: '[{"side":"L","hash":"0".repeat(64)}]',
+    eventId: manifest.eventId,
+    bundleHash,
+  }));
+  assert.equal(result.verified, true, JSON.stringify(result));
+  assert.equal(result.tier3.status, 'https-response-invalid');
+  assert.equal(result.tier3.reason, 'merkle-proof-not-json');
 });
 
 test('bitcoinProofMode "https" with bad URL template -> mode-invalid', async () => {

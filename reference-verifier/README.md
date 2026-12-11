@@ -78,7 +78,7 @@ A verification result is a structured object with `verified` (boolean) plus the 
 
 - It doesn't store anything. No telemetry, no cookies, no logs to anyone's server.
 - It doesn't fetch video files from anywhere — the user provides the file. This is deliberate: the verifier should not be the place a video file ends up on someone else's infrastructure.
-- It doesn't (currently) verify the Bitcoin/OpenTimestamps tier. That is a future addition.
+- It doesn't bundle an OpenTimestamps implementation. The Bitcoin tier is reported as `verified` only when the optional `javascript-opentimestamps` package is installed and the OTS proof verifies against the Merkle root derived from the bundle hash; otherwise a retrieved proof is reported as `proof-retrieved-unverified` (HTTPS mode) or `attested-on-chain` (XRPL mode) with a reason.
 
 ## Architecture
 

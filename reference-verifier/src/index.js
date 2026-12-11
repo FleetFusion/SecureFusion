@@ -273,7 +273,7 @@ export async function verifyManifest({
  *
  * Result shape:
  *   {
- *     status: 'verified' | 'attested-on-chain' | 'verified-via-https'
+ *     status: 'verified' | 'attested-on-chain' | 'proof-retrieved-unverified'
  *           | 'not-provided' | 'not-found' | 'invalid-merkle-branch'
  *           | 'invalid-signature' | 'memo-set-malformed'
  *           | 'https-fetch-failed' | 'https-response-invalid' | 'mode-invalid',
@@ -284,10 +284,10 @@ export async function verifyManifest({
  *     upgrade?: { txHash, ledgerIndex },
  *     merkleRoot?: string,                       // hex64
  *     bitcoin?: { blockHeight, blockTimeUtc },
- *     // https success extras:
+ *     // https extras ('verified' only when the Merkle branch derived from
+ *     // the bundle hash and the OTS attestation both verify locally):
  *     otsProofBase64?: string,
  *     merkleProofJson?: string,
- *     bundleHash?: string,
  *   }
  */
 async function verifyBitcoinTier({ registryEntry, eventId, bundleHashHex, rippledUrl }) {
@@ -418,9 +418,51 @@ async function fetchHttpsBitcoinProof({ url, eventId, bundleHashHex }) {
     };
   }
 
+  let branch;
+  try {
+    branch = JSON.parse(merkleProofJson);
+  } catch {
+    return {
+      status: 'https-response-invalid',
+      source: 'https',
+      reason: 'merkle-proof-not-json',
+    };
+  }
+  if (!Array.isArray(branch)) {
+    return {
+      status: 'https-response-invalid',
+      source: 'https',
+      reason: 'merkle-proof-not-array',
+    };
+  }
+
+  let merkleRoot;
+  try {
+    merkleRoot = applyMerkleBranch(String(bundleHashHex).toLowerCase(), branch);
+  } catch (err) {
+    return {
+      status: 'invalid-merkle-branch',
+      source: 'https',
+      reason: String(err.message ?? err),
+    };
+  }
+
+  const ots3 = await verifyOtsProof(Buffer.from(otsProofBase64, 'base64'), merkleRoot);
+  if (ots3.status === 'verified') {
+    return {
+      status: 'verified',
+      source: 'https',
+      merkleRoot,
+      bitcoin: ots3.bitcoin,
+      otsProofBase64,
+      merkleProofJson,
+    };
+  }
   return {
-    status: 'verified-via-https',
+    status: 'proof-retrieved-unverified',
     source: 'https',
+    reason: ots3.reason,
+    merkleRoot,
     otsProofBase64,
     merkleProofJson,
   };

@@ -276,7 +276,7 @@ How the Bitcoin tier reaches a third-party verifier is configurable per provider
 | Mode | Meaning | Verifier behaviour |
 |---|---|---|
 | `xrpl-sf1ots` | Provider publishes a per-event SF1.ots upgrade tx to XRPL after the OTS proof is upgraded with a Bitcoin block attestation. | Scan for the sibling SF1.ots tx by `bundleHash` → fetch Merkle branch + OTS proof from XRPL memos → run OTS verify → render Tier-3 result. Fully trustless. See §7.2.2 for the scan procedure. |
-| `https` | Provider exposes the OTS proof + Merkle branch via a documented HTTPS URL pattern. **FleetFusion's mode.** | Substitute placeholders into `bitcoinProofUrlTemplate` (see §9.4) → fetch JSON → run OTS verify locally. Trust degrades to "trust the issuer's HTTPS endpoint" — cryptographic verification still local. |
+| `https` | Provider exposes the OTS proof + Merkle branch via a documented HTTPS URL pattern. **FleetFusion's mode.** | Substitute placeholders into `bitcoinProofUrlTemplate` (see §9.4) → fetch JSON → reapply the Merkle branch to the verified `bundleHash` → run OTS verify locally against the derived root. Only the fetch trusts the issuer's HTTPS endpoint; the Tier-3 result is `verified` only when both the branch and the OTS attestation verify locally, otherwise `proof-retrieved-unverified` (with a reason) or a failure status (see §9.5). |
 | `none` | Provider does not expose a Bitcoin tier at all. | Skip Tier-3. Render "Bitcoin attestation not provided by this issuer" — Tiers 1 + 2 still pass; the verifier MUST NOT fail the overall result. |
 
 The mode is per-provider, not per-event. A provider runs in exactly one mode at a time; switching modes is a registry update (§9). The motivation for `https` and `none` is cost: the SF1.ots tx is one extra XRPL transaction per anchored event, which a smaller adopter may not want to pay for. FleetFusion runs in `https` mode and does not publish SF1.ots transactions; its proofs are served from `https://api.fleetfusion.ai/api/secure-fusion/proofs/{bundleHash}`.
@@ -405,6 +405,8 @@ The response body MUST be a JSON object with the following shape (additional fie
 | `bundleHash` | string | Optional | If present, MUST equal the matched `bundleHash` (case-insensitive match). Misrouted responses fail with `https-response-invalid: bundleHash-mismatch`. |
 
 The verifier MUST validate the response shape (presence + base64 / non-empty string types) before any further processing. Failure modes return a `Tier-3` result of `{ status: 'https-response-invalid', reason: '<code>' }`; Tiers 1 + 2 still pass.
+
+After the shape checks the verifier MUST parse `merkleProofJson` as a branch array (`https-response-invalid: merkle-proof-not-json` / `merkle-proof-not-array` otherwise), reapply it to the verified `bundleHash` (a malformed step yields `invalid-merkle-branch`) and run OTS verification of `otsProofBase64` against the derived root. Tier-3 is `verified` only when that OTS verification succeeds with a Bitcoin attestation. When it cannot be completed (for example the OTS library is not available, the proof digest does not match the derived root, or no Bitcoin attestation is found) the result is `{ status: 'proof-retrieved-unverified', reason: '<code>' }`. A retrieved proof that has only passed shape checks MUST NOT be reported as verified.
 
 ## 10. SecureFusion ledger (Azure SQL)
 
