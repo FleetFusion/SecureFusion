@@ -1,7 +1,7 @@
 // SecureFusion v1.0 — XRPL submission example (C# / .NET 8).
 //
 // Submits a SecureFusion-anchored video event to the XRP Ledger as a
-// self-pay 1-drop Payment carrying the three SF1 memos.
+// no-op AccountSet carrying the three SF1 memos (spec memo-format §2).
 //
 // This file is reference code — to actually compile and run, you need:
 //   1. A .NET 8 project that includes both this file and ../Program.cs
@@ -82,15 +82,13 @@ public static class XrplSubmitProgram
         //     MemoData = m.MemoData,
         // }).ToList();
         //
-        // var payment = new Payment
+        // var accountSet = new AccountSet
         // {
         //     Account = wallet.ClassicAddress,
-        //     Destination = wallet.ClassicAddress,
-        //     Amount = "1",  // 1 drop, self-pay
         //     Memos = memos,
         // };
         //
-        // var prepared = await client.Autofill(payment);
+        // var prepared = await client.Autofill(accountSet);
         // var signed = wallet.Sign(prepared);
         // Console.WriteLine($"  Submitting transaction {signed.Hash}...");
         //

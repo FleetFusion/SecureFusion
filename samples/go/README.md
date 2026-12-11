@@ -80,7 +80,7 @@ This produces a `<bundleHash>.partial.ots` file. The proof becomes complete once
 
 ## What the code does
 
-- `BuildAnchorPayload(manifest, appKey32)` — end-to-end: takes a parsed manifest, returns the bundleHash, raw memo bytes, and the `Memo` array suitable for an XRPL Payment.
+- `BuildAnchorPayload(manifest, appKey32)` — end-to-end: takes a parsed manifest, returns the bundleHash, raw memo bytes, and the `Memo` array suitable for an XRPL AccountSet.
 - `encodeBundleMemo(...)` — the 50-byte `SF1.bundle` binary header.
 - `canonicalise(value)` — RFC 8785-compatible canonical JSON.
 - Ed25519 signing uses `crypto/ed25519` from the standard library — no third-party dependency required.

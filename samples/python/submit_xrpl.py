@@ -2,7 +2,7 @@
 SecureFusion v1.0 -- XRPL submission example (Python).
 
 Submits a SecureFusion-anchored video event to the XRP Ledger as a
-self-pay 1-drop Payment carrying the three SF1 memos.
+no-op AccountSet carrying the three SF1 memos (spec memo-format §2).
 
 Requires:
     pip install xrpl-py
@@ -36,7 +36,7 @@ from securefusion_anchor import build_anchor_payload  # noqa: E402
 # xrpl-py imports -- all optional for the demo. If not installed, we exit early.
 try:
     from xrpl.clients import JsonRpcClient
-    from xrpl.models.transactions import Memo, Payment
+    from xrpl.models.transactions import AccountSet, Memo
     from xrpl.transaction import autofill_and_sign, submit_and_wait
     from xrpl.wallet import Wallet
 except ImportError:
@@ -78,17 +78,15 @@ def submit_securefusion_anchor(
         for m in payload["memos"]
     ]
 
-    # 3. Build a self-pay 1-drop Payment with the memos attached.
+    # 3. Build a no-op AccountSet with the memos attached.
     client = JsonRpcClient(rippled_url)
     wallet = Wallet.from_seed(xrpl_account_seed)
 
     print(f"  XRPL account: {wallet.classic_address}")
     print(f"  rippled URL:  {rippled_url}")
 
-    tx = Payment(
+    tx = AccountSet(
         account=wallet.classic_address,
-        destination=wallet.classic_address,
-        amount="1",  # 1 drop, self-pay (transaction is the anchor, not a value transfer)
         memos=xrpl_memos,
     )
 

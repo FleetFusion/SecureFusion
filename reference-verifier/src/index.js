@@ -472,7 +472,8 @@ async function fetchHttpsBitcoinProof({ url, eventId, bundleHashHex }) {
  * xrpl-sf1ots Tier-3 verification (Phase 4 design spec §5.2 step 5).
  *
  * 1. Scan the registry account's `account_tx` history forward.
- * 2. Find a validated self-pay Payment carrying the OTS upgrade memo set
+ * 2. Find a validated AccountSet (or legacy self-pay Payment) carrying
+ *    the OTS upgrade memo set
  *    (4 memos: SF1.bundle / SF1.merkleProof / SF1.ots / SF1.sig) whose
  *    SF1.bundle bundleHash matches the original anchor's bundleHash.
  * 3. Verify SF1.sig (Ed25519) over `bundle || merkleProof || ots`.
@@ -634,8 +635,10 @@ async function findSF1OtsByBundleHash(account, bundleHashHex, opts) {
       signal: ctrl.signal,
     })) {
       if (!validated) continue;
-      if (tx.TransactionType !== 'Payment') continue;
-      if (tx.Account !== account || tx.Destination !== account) continue;
+      if (tx.Account !== account) continue;
+      const accountSet = tx.TransactionType === 'AccountSet' && tx.Destination === undefined;
+      const selfPayment = tx.TransactionType === 'Payment' && tx.Destination === account;
+      if (!accountSet && !selfPayment) continue;
       const memos = tx.Memos ?? [];
       // Cheap shape filter: SF1.ots upgrade has exactly 4 memos. The
       // anchor (3-memo) and any unrelated tx is skipped without

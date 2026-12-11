@@ -145,7 +145,7 @@ export function encodeBundleMemo(opts: {
 }
 
 // ----------------------------------------------------------------------
-// Memo construction for the XRPL Payment.
+// Memo construction for the XRPL AccountSet.
 // ----------------------------------------------------------------------
 
 function hexUtf8(s: string): string {

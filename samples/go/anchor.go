@@ -47,7 +47,7 @@ var ingestSourceCodes = map[string]byte{
 	"fleetfusion": 1,
 }
 
-// XrplMemo is the Memo entry suitable for inclusion in an XRPL Payment.
+// XrplMemo is the Memo entry suitable for inclusion in an XRPL AccountSet.
 type XrplMemo struct {
 	MemoType   string `json:"MemoType"`
 	MemoFormat string `json:"MemoFormat"`
@@ -64,7 +64,7 @@ type AnchorPayload struct {
 }
 
 // BuildAnchorPayload computes the bundleHash, the SF1.bundle binary header,
-// and assembles the three Memos for the XRPL Payment.
+// and assembles the three Memos for the XRPL AccountSet.
 //
 // If appKey32 is nil, the signature is 64 zero bytes -- useful for testing
 // canonicalisation only. Production code MUST sign with a real Ed25519 key

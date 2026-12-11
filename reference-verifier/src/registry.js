@@ -35,7 +35,7 @@
  * @property {"xrpl-sf1ots"|"https"|"none"} bitcoinProofMode
  *   Round-4 D12: how this provider exposes the Bitcoin (Tier-3) proof.
  *     - "xrpl-sf1ots": the provider publishes a per-event SF1.ots upgrade
- *       transaction to XRPL (FleetFusion default — fully trustless).
+ *       transaction to XRPL (fully trustless).
  *     - "https": the provider exposes the OTS proof + Merkle branch via
  *       a documented HTTPS URL pattern (see `bitcoinProofUrlTemplate`).
  *       Cryptographic verification still runs locally; trust degrades to

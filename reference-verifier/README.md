@@ -122,7 +122,7 @@ The verifier consults a bundled list of compliant XRPL anchor accounts
 2. The PR description MUST include:
    - the organisation's public canonical name,
    - a link to the on-chain XRPL account history showing at least one
-     SF1 anchor (AccountSet or self-pay Payment) with valid memos,
+     SF1 anchor (an `AccountSet`, memo-format §2) with valid memos,
    - the 32-byte Ed25519 application public key as 64 hex chars,
    - the network (`mainnet`/`testnet`),
    - certification date,

@@ -61,7 +61,7 @@ test('every registry entry exposes a valid bitcoinProofMode (round-4 D12)', () =
   }
 });
 
-test('bundled testnet entry uses bitcoinProofMode = "xrpl-sf1ots" (FleetFusion default)', () => {
+test('bundled testnet entry uses bitcoinProofMode = "xrpl-sf1ots"', () => {
   const testnet = listActive().find((e) => e.network === 'testnet');
   assert.equal(testnet.bitcoinProofMode, 'xrpl-sf1ots');
   assert.equal(testnet.bitcoinProofUrlTemplate, undefined);

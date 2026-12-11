@@ -117,14 +117,12 @@ func submitToXrpl(payload *anchorPayload, seed, rippledURL string) error {
 	//     }
 	// }
 	//
-	// payment := &transactions.Payment{
-	//     Account:     wallet.ClassicAddress,
-	//     Destination: wallet.ClassicAddress,
-	//     Amount:      "1",
-	//     Memos:       memos,
+	// accountSet := &transactions.AccountSet{
+	//     Account: wallet.ClassicAddress,
+	//     Memos:   memos,
 	// }
 	//
-	// signed, err := wallet.Sign(client.Autofill(payment))
+	// signed, err := wallet.Sign(client.Autofill(accountSet))
 	// if err != nil { return err }
 	// fmt.Println("  Submitting transaction", signed.Hash, "...")
 	//

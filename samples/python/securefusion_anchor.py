@@ -164,7 +164,7 @@ def encode_bundle_memo(*, bundle_hash: str, event_id: str, ingest_source: str, c
 
 
 # --------------------------------------------------------------------------
-# Memo construction for the XRPL Payment transaction.
+# Memo construction for the XRPL AccountSet transaction.
 # --------------------------------------------------------------------------
 
 def _str_to_hex(s: str) -> str:
@@ -172,7 +172,7 @@ def _str_to_hex(s: str) -> str:
 
 
 def build_memos(*, bundle_bytes: bytes, event_bytes: bytes, signature: bytes) -> list[dict]:
-    """Return the Memos array suitable for an XRPL Payment transaction.
+    """Return the Memos array suitable for an XRPL AccountSet transaction.
 
     Each entry is a dict with a single 'Memo' key containing
     MemoType, MemoFormat, MemoData (all hex-encoded uppercase),
@@ -247,7 +247,7 @@ def build_anchor_payload(manifest: dict, app_signing_key_32: bytes | None = None
         bundleBytes:  raw 50-byte SF1.bundle header (bytes)
         eventBytes:   canonical UTF-8 JSON of the manifest (bytes)
         signature:    Ed25519 signature over bundleBytes || eventBytes
-        memos:        XRPL Memos array ready to attach to a Payment
+        memos:        XRPL Memos array ready to attach to an AccountSet
 
     If app_signing_key_32 is None, signature is 64 zero bytes (for testing
     canonicalisation only -- never submit such a transaction).

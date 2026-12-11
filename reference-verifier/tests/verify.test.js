@@ -712,6 +712,33 @@ test('verify_xrpl-sf1ots — found-and-verified: SF1.ots tx + matching bundleHas
   assert.equal(result.tier3.merkleRoot, expectedRoot);
 });
 
+test('verify_xrpl-sf1ots — found-and-verified: SF1.ots upgrade carried by an AccountSet', async () => {
+  const manifest = buildManifest();
+  const anchorTx = buildAnchorTx(manifest, { account: ACCOUNT });
+  const otsTx = buildSF1OtsUpgradeTx(anchorTx, { account: ACCOUNT });
+  otsTx.TransactionType = 'AccountSet';
+  delete otsTx.Destination;
+  delete otsTx.Amount;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = accountTxFetchStub([otsTx]);
+  let result;
+  try {
+    result = await withBitcoinProofMode(
+      ACCOUNT,
+      { mode: 'xrpl-sf1ots' },
+      () => verifyManifest({ manifest, txHash: 'A'.repeat(64), tx: anchorTx })
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(result.verified, true, JSON.stringify(result));
+  assert.ok(
+    ['attested-on-chain', 'verified'].includes(result.tier3.status),
+    JSON.stringify(result.tier3)
+  );
+  assert.equal(result.tier3.upgrade.txHash, otsTx.hash);
+});
+
 test('verify_xrpl-sf1ots — not-found: scan exhausts without a matching SF1.ots tx', async () => {
   const manifest = buildManifest();
   const anchorTx = buildAnchorTx(manifest, { account: ACCOUNT });

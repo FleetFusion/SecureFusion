@@ -27,7 +27,7 @@ The anchor builder in each language implements the same three steps:
 
 The submission examples then take that output and:
 
-- **XRPL submission** — wraps the three memos in a self-pay 1-drop `Payment` transaction and submits it via the language's idiomatic XRPL library (`xrpl-py`, `Xrpl.NET`, `xrpl4j`, `xrpl-go`, `xrpl.js`). The active library calls are commented out so each sample builds without the dependency — implementers uncomment after `pip install` / `npm install` / etc.
+- **XRPL submission** — wraps the three memos in a no-op `AccountSet` transaction (spec memo-format §2) and submits it via the language's idiomatic XRPL library (`xrpl-py`, `Xrpl.NET`, `xrpl4j`, `xrpl-go`, `xrpl.js`). The active library calls are commented out so each sample builds without the dependency — implementers uncomment after `pip install` / `npm install` / etc.
 - **OpenTimestamps submission** — POSTs the bundleHash to multiple OpenTimestamps calendar servers via plain HTTP and saves a partial `.ots` proof file. No third-party library is required in any language for this step. Production code should call the calendars' upgrade API later (typically ~1 hour later) to attach the Bitcoin block commitment.
 
 ## Conformance: same input, same hash
@@ -80,7 +80,7 @@ See [spec/SPEC.md §7](../spec/SPEC.md) for the full architecture.
               ┌─────────────────┴─────────────────┐
               ▼                                   ▼
    ┌──────────────────────┐            ┌──────────────────────┐
-   │  submit XRPL Payment │            │  submit hash to      │
+   │  submit XRPL anchor  │            │  submit hash to      │
    │  ~5 second finality  │            │  OpenTimestamps      │
    │  (instant tier)      │            │  ~1 hour to Bitcoin  │
    └──────────────────────┘            │  (durable tier)      │

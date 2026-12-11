@@ -14,7 +14,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `SF1.bundle` bytes 32–47 are the `anchorId`, which identifies the anchor, not the event (memo-format §3.2). The `anchorId == eventId` check (formerly step 10, reason `bundle-event-id-mismatch`) is removed; it rejected every production anchor. `decodeBundleMemo` returns `anchorId` and keeps `eventId` as a deprecated alias.
   - The `SF1.event` size limit is stated exactly: at most 795 bytes of canonical JSON (memo-format §4).
   - FleetFusion runs in `bitcoinProofMode: "https"`; `xrpl-sf1ots` is no longer described as its default.
-  - Duplicate-anchor discovery matches on `anchorId` and scans `AccountSet` anchors too.
+  - Duplicate-anchor discovery matches on `anchorId` and scans `AccountSet` anchors too; the `xrpl-sf1ots` scan likewise accepts SF1.ots upgrades carried by an `AccountSet`.
+  - `schema/memo-bundle.schema.json` describes the decoder output: `anchorId` is required, `eventId` is a deprecated alias, and `ingestSource` is renamed `ingestSourceCode`.
+  - Producer samples submit the anchor as a no-op `AccountSet`.
 - Reference verifier: in `https` proof mode the Bitcoin tier is `verified` only when the Merkle branch and the OpenTimestamps proof verify locally; otherwise it is `proof-retrieved-unverified` with a reason. The `verified-via-https` status is removed.
 
 ### Added
