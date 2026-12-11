@@ -4,7 +4,7 @@
   "title": "SecureFusion SF1.bundle Memo Decoded",
   "description": "Decoded form of the SF1.bundle binary memo (50 bytes total). This schema describes the parsed representation; the on-chain form is hex-encoded raw bytes per spec/memo-format.md §3.",
   "type": "object",
-  "required": ["bundleHash", "eventId", "ingestSource", "channelCount"],
+  "required": ["bundleHash", "anchorId", "ingestSourceCode", "channelCount"],
   "additionalProperties": false,
   "properties": {
     "bundleHash": {
@@ -12,12 +12,18 @@
       "pattern": "^[0-9a-f]{64}$",
       "description": "Lowercase hex SHA-256 over the canonicalised event manifest (32 bytes)."
     },
+    "anchorId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "description": "Producer-assigned anchor UUID (16 raw bytes on chain, .NET Guid byte order; memo-format §3.1-3.2). Not the manifest's eventId."
+    },
     "eventId": {
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-      "description": "Event UUID (16 raw bytes on chain, big-endian)."
+      "deprecated": true,
+      "description": "Deprecated alias of anchorId, kept for decoders written against earlier drafts. Not the manifest's eventId."
     },
-    "ingestSource": {
+    "ingestSourceCode": {
       "type": "integer",
       "minimum": 1,
       "maximum": 255,
@@ -27,7 +33,7 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 255,
-      "description": "Number of channels in the event."
+      "description": "Number of channels in this anchor's manifest (memo-format §4.1)."
     }
   }
 }

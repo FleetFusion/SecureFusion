@@ -9,8 +9,9 @@
  *   - Manual timestamp formatting -- NEVER Instant.toString(), which strips
  *     trailing zero-millisecond digits and would diverge from FleetFusion's
  *     "yyyy-MM-dd'T'HH:mm:ss.fff'Z'" (3-digit ms, suffix Z).
- *   - SF1.bundle layout: bundleHash(32) || eventIdGuid(16) || sourceCode(1) ||
- *     channelCount(1), 50 bytes total. eventIdGuid uses .NET Guid.ToByteArray()
+ *   - SF1.bundle layout: bundleHash(32) || anchorId(16) || sourceCode(1) ||
+ *     channelCount(1), 50 bytes total. anchorId (this sample uses the manifest eventId,
+ *     spec memo-format 3.2) uses .NET Guid.ToByteArray()
  *     byte order (mixed-endian: Data1/2/3 little-endian, Data4 verbatim) to
  *     match FleetFusion. The default Java UUID.getMostSignificantBits() byte
  *     order is RFC 4122 big-endian and would NOT match -- toDotNetGuidBytes()

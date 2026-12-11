@@ -2,7 +2,7 @@
  * SecureFusion v1.0 — XRPL submission example (TypeScript / xrpl.js).
  *
  * Submits a SecureFusion-anchored video event to the XRP Ledger as a
- * self-pay 1-drop Payment carrying the three SF1 memos.
+ * no-op AccountSet carrying the three SF1 memos (spec memo-format §2).
  *
  * Requires:
  *     npm install xrpl
@@ -81,10 +81,8 @@ async function submitToXrpl(
   // console.log(`  rippled URL:  ${rippledUrl}`);
   //
   // const tx: any = {
-  //   TransactionType: 'Payment',
+  //   TransactionType: 'AccountSet',
   //   Account: wallet.address,
-  //   Destination: wallet.address,
-  //   Amount: '1',  // 1 drop, self-pay
   //   Memos: payload.memos,
   // };
   //

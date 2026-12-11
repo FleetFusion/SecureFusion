@@ -26,6 +26,7 @@ import { fetchTransaction, accountTx } from './xrpl.js';
 import { verifySignature } from './signature.js';
 import { findByAccount } from './registry.js';
 import { validateManifest } from './manifest.js';
+import { verifyOtsProof } from './ots.js';
 
 /**
  * Compute the canonical bundleHash for an event manifest.
@@ -38,7 +39,7 @@ export function hashCanonical(manifest) {
   return sha256Hex(bytes);
 }
 
-/** Maximum drops permitted in the SF1 self-pay anchor tx (1 XRP). */
+/** Maximum drops permitted in an SF1 self-pay Payment anchor. */
 const MAX_ANCHOR_DROPS = 100;
 
 /**
@@ -54,12 +55,14 @@ const MAX_ANCHOR_DROPS = 100;
  *                                      (D5; surfaced when the caller tells
  *                                      us which network `tx` came from)
  *   - registry-revoked               : tx confirmed after revokedAt (D10)
- *   - tx-not-payment                 : TransactionType != Payment
- *   - account-not-self-pay           : Account != Destination
- *   - tx-amount-out-of-range         : Amount drops not in [1, MAX_ANCHOR_DROPS]
+ *   - tx-type-unsupported            : not an AccountSet or a Payment
+ *                                      (memo-format §2)
+ *   - account-not-self-pay           : Payment with Account != Destination,
+ *                                      or AccountSet carrying a Destination
+ *   - tx-amount-out-of-range         : Payment Amount drops not in
+ *                                      [1, MAX_ANCHOR_DROPS]
  *   - memo-* (see memo.js)           : memo set is malformed
  *   - bundle-decode-failed           : SF1.bundle bytes are not 50-byte header
- *   - bundle-event-id-mismatch       : SF1.bundle.eventIdGuid != manifest.eventId
  *   - bundle-hash-mismatch           : recomputed bundleHash != SF1.bundle.bundleHash
  *   - event-bytes-mismatch           : SF1.event bytes != local canonical bytes
  *   - signature-invalid              : Ed25519 verify returned false
@@ -67,7 +70,7 @@ const MAX_ANCHOR_DROPS = 100;
  * On success, the result also exposes `warnings: []` (D6 / B2.7). The
  * `duplicate-anchor-suspected` warning is populated when an `account_tx`
  * discovery query finds another validated tx from the same account whose
- * SF1.bundle eventIdGuid matches. The discovery query is best-effort,
+ * SF1.bundle anchorId matches. The discovery query is best-effort,
  * runs behind a 2-second timeout, and never blocks or fails the primary
  * verification.
  *
@@ -107,21 +110,28 @@ export async function verifyManifest({
     }
   }
 
-  // (b) XRPL transaction shape checks.
-  if (tx.TransactionType !== 'Payment') {
-    return fail('tx-not-payment', { actual: tx.TransactionType });
-  }
+  // (b) XRPL transaction shape checks (memo-format §2). Two shells are
+  //     valid: an AccountSet from the registry account (what FleetFusion
+  //     anchors with) or a self-pay Payment.
   const account = tx.Account;
-  if (account !== tx.Destination) {
-    return fail('account-not-self-pay', { account, destination: tx.Destination });
-  }
-  const amountDrops = Number(tx.Amount);
-  if (
-    !Number.isFinite(amountDrops) ||
-    amountDrops < 1 ||
-    amountDrops > MAX_ANCHOR_DROPS
-  ) {
-    return fail('tx-amount-out-of-range', { amount: tx.Amount });
+  if (tx.TransactionType === 'AccountSet') {
+    if (tx.Destination !== undefined) {
+      return fail('account-not-self-pay', { account, destination: tx.Destination });
+    }
+  } else if (tx.TransactionType === 'Payment') {
+    if (account !== tx.Destination) {
+      return fail('account-not-self-pay', { account, destination: tx.Destination });
+    }
+    const amountDrops = Number(tx.Amount);
+    if (
+      !Number.isFinite(amountDrops) ||
+      amountDrops < 1 ||
+      amountDrops > MAX_ANCHOR_DROPS
+    ) {
+      return fail('tx-amount-out-of-range', { amount: tx.Amount });
+    }
+  } else {
+    return fail('tx-type-unsupported', { actual: tx.TransactionType });
   }
 
   // Registry lookup.
@@ -172,13 +182,9 @@ export async function verifyManifest({
     return fail('bundle-decode-failed', { detail: String(err.message ?? err) });
   }
 
-  // (d) eventId cross-check.
-  if (bundleDecoded.eventId.toLowerCase() !== String(manifest.eventId).toLowerCase()) {
-    return fail('bundle-event-id-mismatch', {
-      bundle: bundleDecoded.eventId,
-      manifest: manifest.eventId,
-    });
-  }
+  // (d) No cross-check between SF1.bundle.anchorId and manifest.eventId:
+  //     the anchorId identifies the anchor, not the event (memo-format
+  //     §3.2), and both memos are covered by the Ed25519 signature below.
 
   // (e) bundle-hash check: the canonical hash of the SF1.event memo bytes
   //     MUST equal the bundleHash field in SF1.bundle. This catches a
@@ -224,7 +230,7 @@ export async function verifyManifest({
     ? []
     : await detectDuplicateAnchor({
         account,
-        eventId: manifest.eventId,
+        anchorId: bundleDecoded.anchorId,
         txHash,
         rippledUrl,
       });
@@ -268,7 +274,7 @@ export async function verifyManifest({
  *
  * Result shape:
  *   {
- *     status: 'verified' | 'attested-on-chain' | 'verified-via-https'
+ *     status: 'verified' | 'attested-on-chain' | 'proof-retrieved-unverified'
  *           | 'not-provided' | 'not-found' | 'invalid-merkle-branch'
  *           | 'invalid-signature' | 'memo-set-malformed'
  *           | 'https-fetch-failed' | 'https-response-invalid' | 'mode-invalid',
@@ -279,10 +285,10 @@ export async function verifyManifest({
  *     upgrade?: { txHash, ledgerIndex },
  *     merkleRoot?: string,                       // hex64
  *     bitcoin?: { blockHeight, blockTimeUtc },
- *     // https success extras:
+ *     // https extras ('verified' only when the Merkle branch derived from
+ *     // the bundle hash and the OTS attestation both verify locally):
  *     otsProofBase64?: string,
  *     merkleProofJson?: string,
- *     bundleHash?: string,
  *   }
  */
 async function verifyBitcoinTier({ registryEntry, eventId, bundleHashHex, rippledUrl }) {
@@ -356,6 +362,13 @@ async function fetchHttpsBitcoinProof({ url, eventId, bundleHashHex }) {
     } finally {
       clearTimeout(timer);
     }
+    if (resp.status === 404) {
+      return {
+        status: 'not-found',
+        source: 'https',
+        reason: 'proof-not-yet-available',
+      };
+    }
     if (resp.status !== 200) {
       return {
         status: 'https-fetch-failed',
@@ -413,9 +426,51 @@ async function fetchHttpsBitcoinProof({ url, eventId, bundleHashHex }) {
     };
   }
 
+  let branch;
+  try {
+    branch = JSON.parse(merkleProofJson);
+  } catch {
+    return {
+      status: 'https-response-invalid',
+      source: 'https',
+      reason: 'merkle-proof-not-json',
+    };
+  }
+  if (!Array.isArray(branch)) {
+    return {
+      status: 'https-response-invalid',
+      source: 'https',
+      reason: 'merkle-proof-not-array',
+    };
+  }
+
+  let merkleRoot;
+  try {
+    merkleRoot = applyMerkleBranch(String(bundleHashHex).toLowerCase(), branch);
+  } catch (err) {
+    return {
+      status: 'invalid-merkle-branch',
+      source: 'https',
+      reason: String(err.message ?? err),
+    };
+  }
+
+  const ots3 = await verifyOtsProof(Buffer.from(otsProofBase64, 'base64'), merkleRoot);
+  if (ots3.status === 'verified') {
+    return {
+      status: 'verified',
+      source: 'https',
+      merkleRoot,
+      bitcoin: ots3.bitcoin,
+      otsProofBase64,
+      merkleProofJson,
+    };
+  }
   return {
-    status: 'verified-via-https',
+    status: 'proof-retrieved-unverified',
     source: 'https',
+    reason: ots3.reason,
+    merkleRoot,
     otsProofBase64,
     merkleProofJson,
   };
@@ -425,7 +480,8 @@ async function fetchHttpsBitcoinProof({ url, eventId, bundleHashHex }) {
  * xrpl-sf1ots Tier-3 verification (Phase 4 design spec §5.2 step 5).
  *
  * 1. Scan the registry account's `account_tx` history forward.
- * 2. Find a validated self-pay Payment carrying the OTS upgrade memo set
+ * 2. Find a validated AccountSet (or legacy self-pay Payment) carrying
+ *    the OTS upgrade memo set
  *    (4 memos: SF1.bundle / SF1.merkleProof / SF1.ots / SF1.sig) whose
  *    SF1.bundle bundleHash matches the original anchor's bundleHash.
  * 3. Verify SF1.sig (Ed25519) over `bundle || merkleProof || ots`.
@@ -587,8 +643,10 @@ async function findSF1OtsByBundleHash(account, bundleHashHex, opts) {
       signal: ctrl.signal,
     })) {
       if (!validated) continue;
-      if (tx.TransactionType !== 'Payment') continue;
-      if (tx.Account !== account || tx.Destination !== account) continue;
+      if (tx.Account !== account) continue;
+      const accountSet = tx.TransactionType === 'AccountSet' && tx.Destination === undefined;
+      const selfPayment = tx.TransactionType === 'Payment' && tx.Destination === account;
+      if (!accountSet && !selfPayment) continue;
       const memos = tx.Memos ?? [];
       // Cheap shape filter: SF1.ots upgrade has exactly 4 memos. The
       // anchor (3-memo) and any unrelated tx is skipped without
@@ -684,63 +742,6 @@ function doubleSha256(buf) {
   return createHash('sha256').update(a).digest();
 }
 
-/**
- * Run OpenTimestamps verification on the SF1.ots bytes. The verifier
- * deliberately keeps `javascript-opentimestamps` as an OPTIONAL dep:
- * the library is heavy and not always desired (Phase 4 design note).
- *
- * Returns:
- *   { status: 'verified', bitcoin: { blockHeight, blockTimeUtc } }
- *   { status: 'unresolved', reason: 'ots-library-not-installed' | <other> }
- */
-async function verifyOtsProof(otsBytes, merkleRootHex) {
-  let opentimestamps;
-  try {
-    // Dynamic import so node doesn't fail at module load when the
-    // library isn't installed. The import string is deliberately
-    // bare so node's resolver consults node_modules.
-    opentimestamps = await import('javascript-opentimestamps');
-  } catch {
-    return { status: 'unresolved', reason: 'ots-library-not-installed' };
-  }
-
-  try {
-    // The library exposes DetachedTimestampFile for Buffer-style proof
-    // bytes. Cosmetic API differences across versions are caught and
-    // reported as `ots-library-incompatible` rather than crashing.
-    const ots = opentimestamps.default ?? opentimestamps;
-    const detached = ots.DetachedTimestampFile?.deserialize?.(otsBytes);
-    if (!detached) {
-      return { status: 'unresolved', reason: 'ots-library-incompatible' };
-    }
-    const fileDigest = detached.fileDigest?.();
-    if (fileDigest && Buffer.from(fileDigest).toString('hex') !== merkleRootHex) {
-      return { status: 'unresolved', reason: 'ots-digest-mismatch' };
-    }
-    const result = await ots.verify(detached);
-    if (!result || typeof result !== 'object') {
-      return { status: 'unresolved', reason: 'ots-no-attestation' };
-    }
-    // The library returns either a plain object (newer) or a Map (older)
-    // keyed by chain. We're interested in the 'bitcoin' attestation.
-    const bitcoin =
-      result.bitcoin ?? (typeof result.get === 'function' ? result.get('bitcoin') : null);
-    if (!bitcoin || typeof bitcoin.height !== 'number') {
-      return { status: 'unresolved', reason: 'ots-no-bitcoin-attestation' };
-    }
-    const blockTimeUtc =
-      typeof bitcoin.timestamp === 'number'
-        ? new Date(bitcoin.timestamp * 1000).toISOString()
-        : (typeof bitcoin.blockTimeUtc === 'string' ? bitcoin.blockTimeUtc : null);
-    return {
-      status: 'verified',
-      bitcoin: { blockHeight: bitcoin.height, blockTimeUtc },
-    };
-  } catch (err) {
-    return { status: 'unresolved', reason: `ots-verify-failed:${String(err.message ?? err)}` };
-  }
-}
-
 /** Standard failure shape. */
 function fail(reason, extra = {}) {
   return { verified: false, reason, ...extra, warnings: [] };
@@ -757,15 +758,15 @@ function rippleTimeToUnixMs(rippleSeconds) {
  * Best-effort duplicate-anchor discovery (B2.7 / D6).
  *
  * Calls the supplied rippled `account_tx` JSON-RPC method and scans the
- * recent transactions for any *other* validated Payment tx from the same
- * account whose SF1.bundle eventIdGuid matches. Cost: one extra HTTP
+ * recent transactions for any *other* validated anchor tx from the same
+ * account whose SF1.bundle anchorId matches. Cost: one extra HTTP
  * round-trip. Behind a 2s timeout. Network failures, missing memos, and
  * malformed responses are silently swallowed -- this is a SOFT signal,
  * never a hard failure.
  */
-async function detectDuplicateAnchor({ account, eventId, txHash, rippledUrl }) {
+async function detectDuplicateAnchor({ account, anchorId, txHash, rippledUrl }) {
   const warnings = [];
-  if (!account || !eventId) return warnings;
+  if (!account || !anchorId) return warnings;
   try {
     const url = rippledUrl ?? 'https://xrplcluster.com';
     const controller = new AbortController();
@@ -795,10 +796,10 @@ async function detectDuplicateAnchor({ account, eventId, txHash, rippledUrl }) {
       clearTimeout(timer);
     }
     const txs = json?.result?.transactions ?? [];
-    const wantId = String(eventId).toLowerCase();
+    const wantId = String(anchorId).toLowerCase();
     for (const wrapper of txs) {
       const inner = wrapper.tx ?? wrapper.transaction ?? wrapper;
-      if (!inner || inner.TransactionType !== 'Payment') continue;
+      if (!inner || (inner.TransactionType !== 'Payment' && inner.TransactionType !== 'AccountSet')) continue;
       if (inner.hash && inner.hash.toLowerCase() === txHash.toLowerCase()) continue;
       if (wrapper.validated === false) continue;
       const memos = inner.Memos ?? [];
@@ -810,11 +811,11 @@ async function detectDuplicateAnchor({ account, eventId, txHash, rippledUrl }) {
       } catch {
         continue;
       }
-      if (decoded.eventId && decoded.eventId.toLowerCase() === wantId) {
+      if (decoded.anchorId && decoded.anchorId.toLowerCase() === wantId) {
         warnings.push({
           code: 'duplicate-anchor-suspected',
           message:
-            `multiple anchors found for eventId ${eventId} -- ` +
+            `multiple anchors found for anchorId ${anchorId} -- ` +
             `re-anchor detected (other tx: ${inner.hash ?? '?'})`,
           otherTxHash: inner.hash ?? null,
         });

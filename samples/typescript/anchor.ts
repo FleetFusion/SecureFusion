@@ -129,7 +129,7 @@ export function encodeBundleMemo(opts: {
 
   const buf = Buffer.alloc(50);
   Buffer.from(opts.bundleHash, 'hex').copy(buf, 0);
-  // FleetFusion writes the eventId via .NET Guid.ToByteArray(), which is
+  // FleetFusion writes the 16-byte anchorId via .NET Guid.ToByteArray(), which is
   // little-endian for the first 3 fields. Match that wire format so the
   // 50-byte SF1.bundle agrees with C#/Java/Python/Go byte-for-byte.
   const raw = Buffer.from(uuidHex, 'hex');
@@ -145,7 +145,7 @@ export function encodeBundleMemo(opts: {
 }
 
 // ----------------------------------------------------------------------
-// Memo construction for the XRPL Payment.
+// Memo construction for the XRPL AccountSet.
 // ----------------------------------------------------------------------
 
 function hexUtf8(s: string): string {

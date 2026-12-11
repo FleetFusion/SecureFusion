@@ -99,10 +99,8 @@ public class SubmitXrpl {
         // AccountInfoResult accountInfo = client.accountInfo(
         //     AccountInfoRequestParams.of(account));
         //
-        // Payment payment = Payment.builder()
+        // AccountSet accountSet = AccountSet.builder()
         //     .account(account)
-        //     .destination(account)
-        //     .amount(XrpCurrencyAmount.ofDrops(1))
         //     .sequence(accountInfo.accountData().sequence())
         //     .fee(XrpCurrencyAmount.ofDrops(10))
         //     .signingPublicKey(keyPair.publicKey())
@@ -110,9 +108,9 @@ public class SubmitXrpl {
         //     .build();
         //
         // BcSignatureService signer = new BcSignatureService();
-        // SingleSignedTransaction<Payment> signed = signer.sign(keyPair.privateKey(), payment);
+        // SingleSignedTransaction<AccountSet> signed = signer.sign(keyPair.privateKey(), accountSet);
         // System.out.println("  Submitting transaction " + signed.hash() + "...");
-        // SubmitResult<Payment> result = client.submit(signed);
+        // SubmitResult<AccountSet> result = client.submit(signed);
         //
         // System.out.println();
         // System.out.println("[OK] Anchored to XRPL");

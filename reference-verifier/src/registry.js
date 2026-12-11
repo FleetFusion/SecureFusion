@@ -35,7 +35,7 @@
  * @property {"xrpl-sf1ots"|"https"|"none"} bitcoinProofMode
  *   Round-4 D12: how this provider exposes the Bitcoin (Tier-3) proof.
  *     - "xrpl-sf1ots": the provider publishes a per-event SF1.ots upgrade
- *       transaction to XRPL (FleetFusion default — fully trustless).
+ *       transaction to XRPL (fully trustless).
  *     - "https": the provider exposes the OTS proof + Merkle branch via
  *       a documented HTTPS URL pattern (see `bitcoinProofUrlTemplate`).
  *       Cryptographic verification still runs locally; trust degrades to
@@ -73,11 +73,29 @@ const STATIC_REGISTRY = [
     certifiedAt: '2026-05-04T00:00:00.000Z',
     revokedAt: null,
     active: true,
-    // Round-4 D12: FleetFusion's bundled testnet entry publishes per-event
-    // SF1.ots upgrade transactions to XRPL (the trustless default mode).
+    // The demo testnet entry exercises the xrpl-sf1ots mode so the
+    // verifier keeps test coverage for it (SPEC §7.2.1).
     bitcoinProofMode: 'xrpl-sf1ots',
     // bitcoinProofUrlTemplate intentionally omitted — only meaningful when
     // bitcoinProofMode === "https".
+  },
+  {
+    organisation: 'FleetFusion',
+    // FleetFusion production anchor account (AccountKeyId
+    // platform-account-2026-04). Mirrors the public verifier's trust anchor
+    // in web/src/assets/trust-anchors/platform-account.json.
+    xrplAccount: 'rNY2jMzs3kNZ5UswvXfj48HSpMiMGSGAkG',
+    // AppSigningKeyId platform-2026-04.
+    appPublicKey:
+      'cc0d124aa08cc1b5b08950a517724d7e5996d850f242a63182c62bcff0d183e0',
+    network: 'mainnet',
+    specVersion: 'SF1',
+    certifiedAt: '2026-05-05T00:00:00.000Z',
+    revokedAt: null,
+    active: true,
+    bitcoinProofMode: 'https',
+    bitcoinProofUrlTemplate:
+      'https://api.fleetfusion.ai/api/secure-fusion/proofs/{bundleHash}',
   },
 ];
 

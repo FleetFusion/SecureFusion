@@ -32,17 +32,20 @@ function hexToStr(h) {
  *
  * @param {object} args
  * @param {string} args.bundleHash       - lowercase hex SHA-256 (32 bytes)
- * @param {string} args.eventId          - lowercase hyphenated UUID
+ * @param {string} [args.anchorId]      - lowercase hyphenated UUID identifying
+ *                                        the anchor (memo-format §3.2)
+ * @param {string} [args.eventId]       - deprecated alias of anchorId
  * @param {number} args.ingestSourceCode - 1..255
  * @param {number} args.channelCount     - 1..255
  * @returns {Buffer}                     - 50 bytes
  */
-export function encodeBundleMemo({ bundleHash, eventId, ingestSourceCode, channelCount }) {
+export function encodeBundleMemo({ bundleHash, anchorId, eventId, ingestSourceCode, channelCount }) {
+  const id = anchorId ?? eventId;
   if (!/^[0-9a-f]{64}$/.test(bundleHash)) {
     throw new Error('bundleHash must be 64 lowercase hex chars');
   }
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(eventId)) {
-    throw new Error('eventId must be a lowercase hyphenated UUID');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id ?? '')) {
+    throw new Error('anchorId must be a lowercase hyphenated UUID');
   }
   if (!Number.isInteger(ingestSourceCode) || ingestSourceCode < 1 || ingestSourceCode > 255) {
     throw new Error('ingestSourceCode must be 1..255');
@@ -53,12 +56,12 @@ export function encodeBundleMemo({ bundleHash, eventId, ingestSourceCode, channe
 
   const out = Buffer.alloc(50);
   Buffer.from(bundleHash, 'hex').copy(out, 0);
-  // FleetFusion writes the 16-byte eventId via Guid.ToByteArray(), which
+  // FleetFusion writes the 16-byte anchorId via Guid.ToByteArray(), which
   // is .NET-native little-endian for the first 3 fields. To match, we
   // re-order the canonical UUID bytes:
   //   field1 (4B) reverse, field2 (2B) reverse, field3 (2B) reverse,
   //   then field4 (2B) and field5 (6B) untouched.
-  const u = uuidToDotNetBytes(eventId);
+  const u = uuidToDotNetBytes(id);
   u.copy(out, 32);
   out[48] = ingestSourceCode;
   out[49] = channelCount;
@@ -101,8 +104,14 @@ function dotNetBytesToUuid(b) {
 /**
  * Decode an SF1.bundle binary header.
  *
+ * `anchorId` is the producer-assigned identifier of the anchor
+ * (memo-format §3.2). It is NOT the manifest's `eventId`; `eventId` is
+ * kept on the result as a deprecated alias of `anchorId` for callers of
+ * verifier 1.0.0.
+ *
  * @param {Buffer | Uint8Array} bytes
- * @returns {object}
+ * @returns {{ bundleHash: string, anchorId: string, eventId: string,
+ *             ingestSourceCode: number, channelCount: number }}
  */
 export function decodeBundleMemo(bytes) {
   if (bytes.length !== 50) {
@@ -110,13 +119,13 @@ export function decodeBundleMemo(bytes) {
   }
   const buf = Buffer.from(bytes);
   const bundleHash = buf.subarray(0, 32).toString('hex');
-  // The 16-byte eventId region was written via Guid.ToByteArray() in
+  // The 16-byte anchorId region was written via Guid.ToByteArray() in
   // FleetFusion (.NET) -- first 3 fields little-endian. Convert back
   // to the canonical hyphenated form.
-  const eventId = dotNetBytesToUuid(buf.subarray(32, 48));
+  const anchorId = dotNetBytesToUuid(buf.subarray(32, 48));
   const ingestSourceCode = buf[48];
   const channelCount = buf[49];
-  return { bundleHash, eventId, ingestSourceCode, channelCount };
+  return { bundleHash, anchorId, eventId: anchorId, ingestSourceCode, channelCount };
 }
 
 /**

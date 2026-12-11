@@ -99,12 +99,12 @@ function memo(type, format, dataBuf) {
   };
 }
 
-function buildAnchorTx(manifest, { account, seed = SF1_TEST_APP_SEED } = {}) {
+function buildAnchorTx(manifest, { account, seed = SF1_TEST_APP_SEED, anchorId } = {}) {
   const eventBytes = canonicalise(manifest);
   const bundleHash = createHash('sha256').update(eventBytes).digest('hex');
   const bundleBytes = encodeBundleMemo({
     bundleHash,
-    eventId: manifest.eventId,
+    anchorId: anchorId ?? manifest.eventId,
     ingestSourceCode: INGEST_SOURCE_CODES[manifest.ingestSource],
     channelCount: manifest.channels.length,
   });
@@ -227,10 +227,10 @@ test('tamper: extra memo (4 total) -> memo-extra', async () => {
   assert.equal(result.reason, 'memo-extra');
 });
 
-test('tamper: mutated bundle eventId byte -> bundle-event-id-mismatch', async () => {
+test('tamper: mutated bundle anchorId byte -> signature-invalid', async () => {
   const manifest = buildManifest();
   const tx = buildAnchorTx(manifest, { account: ACCOUNT });
-  // Flip a byte in the eventId range of SF1.bundle (bytes 32..47).
+  // Flip a byte in the anchorId range of SF1.bundle (bytes 32..47).
   const bundleHex = tx.Memos[0].Memo.MemoData;
   const bundleBuf = Buffer.from(bundleHex, 'hex');
   bundleBuf[40] ^= 0xff;
@@ -241,10 +241,53 @@ test('tamper: mutated bundle eventId byte -> bundle-event-id-mismatch', async ()
     tx,
   });
   assert.equal(result.verified, false);
-  assert.equal(result.reason, 'bundle-event-id-mismatch');
+  assert.equal(result.reason, 'signature-invalid');
 });
 
-test('tamper: TransactionType != Payment -> tx-not-payment', async () => {
+test('anchorId different from manifest.eventId verifies (memo-format §3.2)', async () => {
+  const manifest = buildManifest();
+  const anchorId = '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0';
+  const tx = buildAnchorTx(manifest, { account: ACCOUNT, anchorId });
+  const result = await verifyManifest({
+    manifest,
+    txHash: 'A'.repeat(64),
+    tx,
+  });
+  assert.equal(result.verified, true, `unexpected failure: ${result.reason}`);
+  assert.equal(result.bundle.anchorId, anchorId);
+  assert.notEqual(result.bundle.anchorId, manifest.eventId);
+});
+
+test('AccountSet shell from the registry account verifies (memo-format §2)', async () => {
+  const manifest = buildManifest();
+  const tx = buildAnchorTx(manifest, { account: ACCOUNT });
+  tx.TransactionType = 'AccountSet';
+  delete tx.Destination;
+  delete tx.Amount;
+  const result = await verifyManifest({
+    manifest,
+    txHash: 'A'.repeat(64),
+    tx,
+  });
+  assert.equal(result.verified, true, `unexpected failure: ${result.reason}`);
+});
+
+test('tamper: AccountSet carrying a Destination -> account-not-self-pay', async () => {
+  const manifest = buildManifest();
+  const tx = buildAnchorTx(manifest, { account: ACCOUNT });
+  tx.TransactionType = 'AccountSet';
+  tx.Destination = 'rDIFFERENT';
+  delete tx.Amount;
+  const result = await verifyManifest({
+    manifest,
+    txHash: 'A'.repeat(64),
+    tx,
+  });
+  assert.equal(result.verified, false);
+  assert.equal(result.reason, 'account-not-self-pay');
+});
+
+test('tamper: TransactionType not AccountSet or Payment -> tx-type-unsupported', async () => {
   const manifest = buildManifest();
   const tx = buildAnchorTx(manifest, { account: ACCOUNT });
   tx.TransactionType = 'OfferCreate';
@@ -254,7 +297,7 @@ test('tamper: TransactionType != Payment -> tx-not-payment', async () => {
     tx,
   });
   assert.equal(result.verified, false);
-  assert.equal(result.reason, 'tx-not-payment');
+  assert.equal(result.reason, 'tx-type-unsupported');
 });
 
 test('tamper: Account != Destination -> account-not-self-pay', async () => {
@@ -454,15 +497,9 @@ test('bitcoinProofMode "none": tier 1+2 pass, tier 3 not-provided', async () => 
   assert.equal(result.tier3.reason, 'issuer-does-not-provide-bitcoin-tier');
 });
 
-test('bitcoinProofMode "https": fetches OTS proof + Merkle branch via stubbed fetch', async () => {
-  const manifest = buildManifest();
+async function verifyWithHttpsProof(manifest, makeBody) {
   const tx = buildAnchorTx(manifest, { account: ACCOUNT });
-  // Compute the expected bundleHash so the stubbed response can echo it.
-  const expectedBundleHashHex = (() => {
-    const eventBytes = canonicalise(manifest);
-    return createHash('sha256').update(eventBytes).digest('hex');
-  })();
-
+  const bundleHashHex = createHash('sha256').update(canonicalise(manifest)).digest('hex');
   const calls = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url, opts) => {
@@ -470,19 +507,12 @@ test('bitcoinProofMode "https": fetches OTS proof + Merkle branch via stubbed fe
     return {
       status: 200,
       async json() {
-        return {
-          otsProofBase64: 'AAECAwQFBgcICQ==',
-          merkleProofJson: '[{"side":"L","hash":"0".repeat(64)}]',
-          eventId: manifest.eventId,
-          bundleHash: expectedBundleHashHex,
-        };
+        return makeBody(bundleHashHex);
       },
     };
   };
-
-  let result;
   try {
-    result = await withBitcoinProofMode(
+    const result = await withBitcoinProofMode(
       ACCOUNT,
       {
         mode: 'https',
@@ -490,22 +520,65 @@ test('bitcoinProofMode "https": fetches OTS proof + Merkle branch via stubbed fe
       },
       () => verifyManifest({ manifest, txHash: 'A'.repeat(64), tx })
     );
+    return { result, calls, bundleHashHex };
   } finally {
     globalThis.fetch = realFetch;
   }
+}
+
+test('bitcoinProofMode "https": a well-formed proof that cannot be verified locally is not reported as verified', async () => {
+  const manifest = buildManifest();
+  const sibling = '0'.repeat(64);
+  const { result, calls, bundleHashHex } = await verifyWithHttpsProof(manifest, (bundleHash) => ({
+    otsProofBase64: 'AAECAwQFBgcICQ==',
+    merkleProofJson: JSON.stringify([{ side: 'L', hash: sibling }]),
+    eventId: manifest.eventId,
+    bundleHash,
+  }));
+  const inner = createHash('sha256')
+    .update(Buffer.concat([Buffer.from(sibling, 'hex'), Buffer.from(bundleHashHex, 'hex')]))
+    .digest();
+  const expectedRoot = createHash('sha256').update(inner).digest('hex');
 
   assert.equal(result.verified, true, JSON.stringify(result));
   assert.equal(result.bitcoinProofSource, 'https');
-  assert.equal(result.tier3.status, 'verified-via-https');
+  assert.equal(result.tier3.status, 'proof-retrieved-unverified');
+  assert.equal(result.tier3.reason, 'ots-library-not-installed');
+  assert.equal(result.tier3.merkleRoot, expectedRoot);
   assert.equal(result.tier3.otsProofBase64, 'AAECAwQFBgcICQ==');
-  assert.match(result.tier3.merkleProofJson, /^\[/);
   assert.equal(calls.length, 1);
   // Placeholders MUST be substituted into the template.
   assert.ok(calls[0].url.includes(manifest.eventId));
-  assert.ok(calls[0].url.includes(expectedBundleHashHex));
+  assert.ok(calls[0].url.includes(bundleHashHex));
   // redirect: 'manual' MUST be set so a 30x can't bounce verification
   // to an attacker host (parity with xrpl.js).
   assert.equal(calls[0].opts.redirect, 'manual');
+});
+
+test('bitcoinProofMode "https": a malformed Merkle branch -> invalid-merkle-branch', async () => {
+  const manifest = buildManifest();
+  const { result } = await verifyWithHttpsProof(manifest, (bundleHash) => ({
+    otsProofBase64: 'AAECAwQFBgcICQ==',
+    merkleProofJson: JSON.stringify([{ side: 'X', hash: 'zz' }]),
+    eventId: manifest.eventId,
+    bundleHash,
+  }));
+  assert.equal(result.verified, true, JSON.stringify(result));
+  assert.equal(result.tier3.status, 'invalid-merkle-branch');
+  assert.equal(result.tier3.reason, 'merkle-branch-step-0-malformed');
+});
+
+test('bitcoinProofMode "https": a Merkle proof that is not JSON -> https-response-invalid', async () => {
+  const manifest = buildManifest();
+  const { result } = await verifyWithHttpsProof(manifest, (bundleHash) => ({
+    otsProofBase64: 'AAECAwQFBgcICQ==',
+    merkleProofJson: '[{"side":"L","hash":"0".repeat(64)}]',
+    eventId: manifest.eventId,
+    bundleHash,
+  }));
+  assert.equal(result.verified, true, JSON.stringify(result));
+  assert.equal(result.tier3.status, 'https-response-invalid');
+  assert.equal(result.tier3.reason, 'merkle-proof-not-json');
 });
 
 test('bitcoinProofMode "https" with bad URL template -> mode-invalid', async () => {
@@ -522,15 +595,14 @@ test('bitcoinProofMode "https" with bad URL template -> mode-invalid', async () 
   assert.equal(result.tier3.reason, 'https-mode-missing-url-template');
 });
 
-test('bitcoinProofMode "https" 404 -> https-fetch-failed but tier 1+2 still verified', async () => {
+async function verifyWithHttpsStatus(status) {
   const manifest = buildManifest();
   const tx = buildAnchorTx(manifest, { account: ACCOUNT });
 
   const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => ({ status: 404, async json() { return {}; } });
-  let result;
+  globalThis.fetch = async () => ({ status, async json() { return {}; } });
   try {
-    result = await withBitcoinProofMode(
+    return await withBitcoinProofMode(
       ACCOUNT,
       {
         mode: 'https',
@@ -541,9 +613,20 @@ test('bitcoinProofMode "https" 404 -> https-fetch-failed but tier 1+2 still veri
   } finally {
     globalThis.fetch = realFetch;
   }
+}
+
+test('bitcoinProofMode "https" 404 -> not-found (proof not yet available), tier 1+2 still verified', async () => {
+  const result = await verifyWithHttpsStatus(404);
+  assert.equal(result.verified, true);
+  assert.equal(result.tier3.status, 'not-found');
+  assert.equal(result.tier3.reason, 'proof-not-yet-available');
+});
+
+test('bitcoinProofMode "https" 500 -> https-fetch-failed, tier 1+2 still verified', async () => {
+  const result = await verifyWithHttpsStatus(500);
   assert.equal(result.verified, true);
   assert.equal(result.tier3.status, 'https-fetch-failed');
-  assert.equal(result.tier3.reason, 'http-404');
+  assert.equal(result.tier3.reason, 'http-500');
 });
 
 // ----- Phase 4: xrpl-sf1ots Tier-3 scan -----------------------------------
@@ -637,6 +720,33 @@ test('verify_xrpl-sf1ots — found-and-verified: SF1.ots tx + matching bundleHas
     return createHash('sha256').update(eventBytes).digest('hex');
   })();
   assert.equal(result.tier3.merkleRoot, expectedRoot);
+});
+
+test('verify_xrpl-sf1ots — found-and-verified: SF1.ots upgrade carried by an AccountSet', async () => {
+  const manifest = buildManifest();
+  const anchorTx = buildAnchorTx(manifest, { account: ACCOUNT });
+  const otsTx = buildSF1OtsUpgradeTx(anchorTx, { account: ACCOUNT });
+  otsTx.TransactionType = 'AccountSet';
+  delete otsTx.Destination;
+  delete otsTx.Amount;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = accountTxFetchStub([otsTx]);
+  let result;
+  try {
+    result = await withBitcoinProofMode(
+      ACCOUNT,
+      { mode: 'xrpl-sf1ots' },
+      () => verifyManifest({ manifest, txHash: 'A'.repeat(64), tx: anchorTx })
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.equal(result.verified, true, JSON.stringify(result));
+  assert.ok(
+    ['attested-on-chain', 'verified'].includes(result.tier3.status),
+    JSON.stringify(result.tier3)
+  );
+  assert.equal(result.tier3.upgrade.txHash, otsTx.hash);
 });
 
 test('verify_xrpl-sf1ots — not-found: scan exhausts without a matching SF1.ots tx', async () => {

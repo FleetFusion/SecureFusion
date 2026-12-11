@@ -78,7 +78,8 @@ A verification result is a structured object with `verified` (boolean) plus the 
 
 - It doesn't store anything. No telemetry, no cookies, no logs to anyone's server.
 - It doesn't fetch video files from anywhere — the user provides the file. This is deliberate: the verifier should not be the place a video file ends up on someone else's infrastructure.
-- It doesn't (currently) verify the Bitcoin/OpenTimestamps tier. That is a future addition.
+- It doesn't bundle an OpenTimestamps implementation. The Bitcoin tier is reported as `verified` only when the optional `javascript-opentimestamps` package is installed and the OTS proof verifies against the Merkle root derived from the bundle hash; otherwise a retrieved proof is reported as `proof-retrieved-unverified` (HTTPS mode) or `attested-on-chain` (XRPL mode) with a reason. npm 11 refuses to install the package (`EALLOWSCRIPTS` on its git dependency); use npm 10: `npx -y npm@10 install javascript-opentimestamps --no-save`.
+- Without a local Bitcoin node, the OpenTimestamps library takes the block header for the attested height from a single public Esplora explorer (blockstream.info) and trusts it. The public web verifier is stricter: it requires two providers to agree on the block hash and checks proof of work.
 
 ## Architecture
 
@@ -92,6 +93,7 @@ src/
 ├── memo.js           — encode/decode the three SecureFusion memos
 ├── xrpl.js           — XRPL fetch and validation (pluggable transport)
 ├── signature.js      — Ed25519 verification
+├── ots.js            — OpenTimestamps (Bitcoin tier) verification, optional library
 └── registry.js       — published-account registry lookup
 ```
 
@@ -122,7 +124,7 @@ The verifier consults a bundled list of compliant XRPL anchor accounts
 2. The PR description MUST include:
    - the organisation's public canonical name,
    - a link to the on-chain XRPL account history showing at least one
-     SF1-shaped Payment with valid memos,
+     SF1 anchor (an `AccountSet`, memo-format §2) with valid memos,
    - the 32-byte Ed25519 application public key as 64 hex chars,
    - the network (`mainnet`/`testnet`),
    - certification date,

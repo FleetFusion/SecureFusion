@@ -1,6 +1,6 @@
 # SecureFusion v1.0 — Python anchor producer
 
-A self-contained Python implementation of the SecureFusion anchor producer. Demonstrates how to build the three SecureFusion memos for a single video event, ready to attach to an XRPL `Payment` transaction.
+A self-contained Python implementation of the SecureFusion anchor producer. Demonstrates how to build the three SecureFusion memos for a single video event, ready to attach to an XRPL `AccountSet` transaction.
 
 ## Files
 

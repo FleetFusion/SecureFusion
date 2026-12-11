@@ -1,7 +1,7 @@
 // SecureFusion v1.0 (SF1) anchor producer - C# / .NET 8 sample.
 //
 // Mirrors FleetFusion's production builder (SecureManifestBuilder.cs +
-// RippledXrpAnchorClient.cs) exactly:
+// RippledXrpAnchorClient.cs) exactly, except for the anchorId value:
 //   - Utf8JsonWriter with default options (Indented=false, SkipValidation=false)
 //   - Keys written in alphabetical order (no runtime sort - we write them
 //     in the order the schema defines, which is alphabetical by codepoint).
@@ -9,8 +9,9 @@
 //   - Always emit sealedAt and vehicleEventId.
 //   - Omit tenantId / signerKeyId when null or empty (per spec §6.1.7).
 //   - Channel capturedAt / durationMs are emitted only when present.
-//   - SF1.bundle layout: bundleHash(32) || eventIdGuid(16) || sourceCode(1) ||
-//     channelCount(1), 50 bytes total. eventIdGuid uses .NET Guid.ToByteArray()
+//   - SF1.bundle layout: bundleHash(32) || anchorId(16) || sourceCode(1) ||
+//     channelCount(1), 50 bytes total. anchorId (this sample uses the manifest eventId,
+//     spec memo-format 3.2) uses .NET Guid.ToByteArray()
 //     byte order (mixed-endian) to match RippledXrpAnchorClient exactly.
 //   - SF1.sig is Ed25519 over (bundleBytes || eventBytes) using the deterministic
 //     test seed (32 bytes 0x00..0x1F per joint-plan-final §D11).
@@ -63,7 +64,7 @@ public static class Program
             var sealResult = SecureManifestEmitter.Emit(manifest);
             var payload = AnchorBuilder.Build(
                 bundleHashHex: sealResult.BundleHash,
-                eventIdGuid: Guid.Parse(manifest.EventId),
+                anchorId: Guid.Parse(manifest.EventId),
                 manifestJson: sealResult.CanonicalJson,
                 ingestSourceCode: SourceCodeFor(manifest.IngestSource),
                 channelCount: (byte)manifest.Channels.Count,
@@ -282,13 +283,13 @@ public static class AnchorBuilder
 {
     public static AnchorPayload Build(
         string bundleHashHex,
-        Guid eventIdGuid,
+        Guid anchorId,
         string manifestJson,
         byte ingestSourceCode,
         byte channelCount,
         byte[] appSeed32)
     {
-        var bundleBytes = BuildBundleMemoBytes(bundleHashHex, eventIdGuid, ingestSourceCode, channelCount);
+        var bundleBytes = BuildBundleMemoBytes(bundleHashHex, anchorId, ingestSourceCode, channelCount);
         var eventBytes = Encoding.UTF8.GetBytes(manifestJson);
         var sigBytes = SignAppMemo(appSeed32, bundleBytes, eventBytes);
 
@@ -303,16 +304,16 @@ public static class AnchorBuilder
     }
 
     /// <summary>
-    /// Build the 50-byte SF1.bundle binary payload. Mirrors RippledXrpAnchorClient
-    /// exactly, including the .NET Guid.ToByteArray() byte order.
+    /// Build the 50-byte SF1.bundle binary payload. Mirrors the RippledXrpAnchorClient
+    /// layout, including the .NET Guid.ToByteArray() byte order.
     /// </summary>
-    public static byte[] BuildBundleMemoBytes(string bundleHashHex, Guid eventIdGuid, byte sourceCode, byte channelCount)
+    public static byte[] BuildBundleMemoBytes(string bundleHashHex, Guid anchorId, byte sourceCode, byte channelCount)
     {
         var hashBytes = Convert.FromHexString(bundleHashHex);
         if (hashBytes.Length != 32)
             throw new ArgumentException($"BundleHash must be 64 hex chars (32 bytes); got {hashBytes.Length}.");
 
-        var guid = eventIdGuid.ToByteArray(); // .NET mixed-endian (matches RippledXrpAnchorClient)
+        var guid = anchorId.ToByteArray(); // .NET mixed-endian (matches RippledXrpAnchorClient)
         var bundle = new byte[32 + 16 + 1 + 1];
         Buffer.BlockCopy(hashBytes, 0, bundle, 0, 32);
         Buffer.BlockCopy(guid, 0, bundle, 32, 16);

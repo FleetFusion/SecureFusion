@@ -64,13 +64,16 @@ public static class Program
 
         // Good anchor (uses single-channel manifest).
         var goodMemos = BuildMemos(sc.BundleBytes, sc.EventBytes, sc.Signature);
-        WriteJson(vectorsDir, "v1-good-anchor.tx.json", BuildTxResult(TestnetAccount, TestnetAccount, goodMemos, "10"));
+        WriteJson(vectorsDir, "v1-good-anchor.tx.json", BuildAccountSetResult(TestnetAccount, goodMemos));
+
+        // Good, legacy shell: self-pay Payment. Only for verifiers that accept the legacy shape (memo-format §2).
+        WriteJson(vectorsDir, "v1-good-legacy-payment.tx.json", BuildLegacyPaymentResult(TestnetAccount, TestnetAccount, goodMemos, "10"));
 
         // Bad: tampered manifest -> bundle-hash-mismatch.
         var tamperedJson = sc.CanonicalJson.Replace(sc.Manifest.VehicleId, "99999999-9999-9999-9999-999999999999");
         var tamperedEventBytes = Utf8NoBom.GetBytes(tamperedJson);
         var tamperedMemos = BuildMemos(sc.BundleBytes, tamperedEventBytes, sc.Signature);
-        WriteJson(vectorsDir, "v1-bad-tampered-manifest.tx.json", BuildTxResult(TestnetAccount, TestnetAccount, tamperedMemos, "10"));
+        WriteJson(vectorsDir, "v1-bad-tampered-manifest.tx.json", BuildAccountSetResult(TestnetAccount, tamperedMemos));
         WriteJson(vectorsDir, "v1-bad-tampered-manifest.expected.json", new
         {
             verified = false,
@@ -80,7 +83,7 @@ public static class Program
 
         // Bad: swapped sig.
         var swappedMemos = BuildMemos(sc.BundleBytes, sc.EventBytes, mc.Signature);
-        WriteJson(vectorsDir, "v1-bad-swapped-sig.tx.json", BuildTxResult(TestnetAccount, TestnetAccount, swappedMemos, "10"));
+        WriteJson(vectorsDir, "v1-bad-swapped-sig.tx.json", BuildAccountSetResult(TestnetAccount, swappedMemos));
         WriteJson(vectorsDir, "v1-bad-swapped-sig.expected.json", new
         {
             verified = false,
@@ -88,18 +91,27 @@ public static class Program
             description = "SF1.sig does not verify against (bundleBytes || eventBytes) under the registry appPublicKey.",
         });
 
-        // Bad: wrong account.
-        WriteJson(vectorsDir, "v1-bad-wrong-account.tx.json", BuildTxResult(WrongAccount, TestnetAccount, goodMemos, "10"));
+        // Bad: AccountSet carrying a Destination.
+        WriteJson(vectorsDir, "v1-bad-accountset-destination.tx.json", BuildAccountSetWithDestinationResult(TestnetAccount, WrongAccount, goodMemos));
+        WriteJson(vectorsDir, "v1-bad-accountset-destination.expected.json", new
+        {
+            verified = false,
+            reason = "account-not-self-pay",
+            description = "AccountSet anchor carries a Destination. An SF1 AccountSet anchor MUST NOT carry one (memo-format section 2).",
+        });
+
+        // Bad, legacy shell: Payment with Account != Destination.
+        WriteJson(vectorsDir, "v1-bad-wrong-account.tx.json", BuildLegacyPaymentResult(WrongAccount, TestnetAccount, goodMemos, "10"));
         WriteJson(vectorsDir, "v1-bad-wrong-account.expected.json", new
         {
             verified = false,
             reason = "account-not-self-pay",
-            description = "Account != Destination. v1 SecureFusion anchors are always self-pay; mismatch is a hard failure.",
+            description = "Legacy Payment shell with Account != Destination. A verifier that accepts the legacy self-pay Payment MUST reject this; one that rejects the legacy shape fails it with tx-type-unsupported.",
         });
 
         // Bad: missing memo (drop SF1.event at index 1).
         var missingMemos = goodMemos.Where((_, i) => i != 1).ToList();
-        WriteJson(vectorsDir, "v1-bad-missing-memo.tx.json", BuildTxResult(TestnetAccount, TestnetAccount, missingMemos, "10"));
+        WriteJson(vectorsDir, "v1-bad-missing-memo.tx.json", BuildAccountSetResult(TestnetAccount, missingMemos));
         WriteJson(vectorsDir, "v1-bad-missing-memo.expected.json", new
         {
             verified = false,
@@ -112,7 +124,7 @@ public static class Program
         {
             BuildMemo("SF1.junk", "application/octet-stream", new byte[] { 0xDE, 0xAD, 0xBE, 0xEF }),
         };
-        WriteJson(vectorsDir, "v1-bad-four-memos.tx.json", BuildTxResult(TestnetAccount, TestnetAccount, fourMemos, "10"));
+        WriteJson(vectorsDir, "v1-bad-four-memos.tx.json", BuildAccountSetResult(TestnetAccount, fourMemos));
         WriteJson(vectorsDir, "v1-bad-four-memos.expected.json", new
         {
             verified = false,
@@ -122,7 +134,7 @@ public static class Program
 
         // Bad: duplicate memo (append a second SF1.bundle).
         var dupMemos = new List<object>(goodMemos) { goodMemos[0] };
-        WriteJson(vectorsDir, "v1-bad-duplicate-memo.tx.json", BuildTxResult(TestnetAccount, TestnetAccount, dupMemos, "10"));
+        WriteJson(vectorsDir, "v1-bad-duplicate-memo.tx.json", BuildAccountSetResult(TestnetAccount, dupMemos));
         WriteJson(vectorsDir, "v1-bad-duplicate-memo.expected.json", new
         {
             verified = false,
@@ -299,7 +311,40 @@ public static class Program
 
     private static string HexAscii(string s) => Convert.ToHexString(Encoding.ASCII.GetBytes(s));
 
-    private static object BuildTxResult(string account, string destination, IEnumerable<object> memos, string amount) => new
+    private static object BuildAccountSetResult(string account, IEnumerable<object> memos) => new
+    {
+        result = new
+        {
+            Account = account,
+            Fee = "12",
+            Sequence = 4321,
+            TransactionType = "AccountSet",
+            Memos = memos.ToList(),
+            hash = TxHash,
+            ledger_index = 95000000L,
+            validated = true,
+            date = 762345678L,
+        },
+    };
+
+    private static object BuildAccountSetWithDestinationResult(string account, string destination, IEnumerable<object> memos) => new
+    {
+        result = new
+        {
+            Account = account,
+            Destination = destination,
+            Fee = "12",
+            Sequence = 4321,
+            TransactionType = "AccountSet",
+            Memos = memos.ToList(),
+            hash = TxHash,
+            ledger_index = 95000000L,
+            validated = true,
+            date = 762345678L,
+        },
+    };
+
+    private static object BuildLegacyPaymentResult(string account, string destination, IEnumerable<object> memos, string amount) => new
     {
         result = new
         {

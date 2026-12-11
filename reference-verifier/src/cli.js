@@ -72,6 +72,8 @@ async function main() {
     exit(2);
   }
 
+  const print = console.log;
+  console.log = console.error;
   const result = args.file
     ? await verifyFile({
         filePath: args.file,
@@ -87,7 +89,7 @@ async function main() {
         rippledUrl: args.rippledUrl,
       });
 
-  console.log(JSON.stringify(result, null, 2));
+  print(JSON.stringify(result, null, 2));
   exit(result.verified ? 0 : 1);
 }
 

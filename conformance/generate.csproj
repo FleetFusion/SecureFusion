@@ -12,9 +12,8 @@
 
   <!--
     Standalone vector generator. Maintainers run this when the schema or
-    example manifests change:
-
-        dotnet run --project conformance -- --regen-vectors
+    example manifests change (the command is in the header of Program.cs;
+    an XML comment cannot contain a double hyphen).
 
     The generator reads examples/single-channel-event.json and
     examples/four-channel-event.json, canonicalises them with the same

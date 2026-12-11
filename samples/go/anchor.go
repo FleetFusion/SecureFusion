@@ -47,7 +47,7 @@ var ingestSourceCodes = map[string]byte{
 	"fleetfusion": 1,
 }
 
-// XrplMemo is the Memo entry suitable for inclusion in an XRPL Payment.
+// XrplMemo is the Memo entry suitable for inclusion in an XRPL AccountSet.
 type XrplMemo struct {
 	MemoType   string `json:"MemoType"`
 	MemoFormat string `json:"MemoFormat"`
@@ -64,7 +64,7 @@ type AnchorPayload struct {
 }
 
 // BuildAnchorPayload computes the bundleHash, the SF1.bundle binary header,
-// and assembles the three Memos for the XRPL Payment.
+// and assembles the three Memos for the XRPL AccountSet.
 //
 // If appKey32 is nil, the signature is 64 zero bytes -- useful for testing
 // canonicalisation only. Production code MUST sign with a real Ed25519 key
@@ -145,9 +145,9 @@ func encodeBundleMemo(bundleHash, eventID, source string, channelCount int) ([]b
 	if err != nil {
 		return nil, fmt.Errorf("decode eventId: %w", err)
 	}
-	// FleetFusion writes the eventId via .NET Guid.ToByteArray(), which
+	// FleetFusion writes the 16-byte anchorId via .NET Guid.ToByteArray(), which
 	// is little-endian for the first 3 fields. Match that wire format
-	// so cross-language verifiers decode the same eventIdGuid.
+	// so cross-language verifiers decode the same anchorId.
 	dotnet := guidToDotNetBytes(uuidBytes)
 	copy(out[32:48], dotnet)
 

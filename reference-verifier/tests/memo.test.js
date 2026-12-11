@@ -46,7 +46,19 @@ test('encodeBundleMemo and decodeBundleMemo are inverses', () => {
   };
   const encoded = encodeBundleMemo(original);
   const decoded = decodeBundleMemo(encoded);
-  assert.deepEqual(decoded, original);
+  assert.deepEqual(decoded, { ...original, anchorId: VALID_UUID });
+});
+
+test('encodeBundleMemo accepts anchorId and decodes it back', () => {
+  const encoded = encodeBundleMemo({
+    bundleHash: VALID_HASH,
+    anchorId: VALID_UUID,
+    ingestSourceCode: 1,
+    channelCount: 2,
+  });
+  const decoded = decodeBundleMemo(encoded);
+  assert.equal(decoded.anchorId, VALID_UUID);
+  assert.equal(decoded.eventId, VALID_UUID);
 });
 
 test('encodeBundleMemo rejects invalid bundleHash', () => {
