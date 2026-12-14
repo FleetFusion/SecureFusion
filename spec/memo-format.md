@@ -121,7 +121,7 @@ When an event's channels do not fit one manifest, the producer anchors it as sev
 
 v1 verifiers need no special handling: each part verifies on its own (§7), and a video file verifies against the part whose manifest lists its SHA-256. v1 puts no cross-part link on chain; parts of one event are recognised by their shared `eventId`.
 
-This is a protocol provision. The FleetFusion producer implementation is pending: FleetFusion does not split events yet, so its current anchors are single-part.
+FleetFusion splits events this way since 2026-12-14. Its producer keeps one channel per camera, adds channels to the current part in ordinal `channelId` order, and starts a new part when the next channel would take the manifest past 795 bytes. Events FleetFusion sealed before then with a manifest over 795 bytes could not be anchored; they were resealed in December 2026, so their parts carry a new `bundleHash` and a December `sealedAt`.
 
 **Memo fields:**
 
