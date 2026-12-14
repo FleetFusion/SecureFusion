@@ -413,9 +413,8 @@ After the shape checks the verifier MUST parse `merkleProofJson` as a branch arr
 ```
 SecureEvent                                (one row per anchor)
   Id (Guid, PK)
-  EventId (Guid, unique; once event splitting ships it repeats across
-           the parts of one event, memo-format §4.1)
-  PartIndex (byte, 0-based; pending, with unique (EventId, PartIndex))
+  EventId (Guid; repeats across the parts of one event, memo-format §4.1)
+  PartIndex (byte, 0-based; unique (EventId, PartIndex))
   TenantId
   BundleHash (char(64))
   ManifestJson (nvarchar(max))

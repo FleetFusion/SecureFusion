@@ -25,7 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Reference verifier: an HTTPS proof endpoint answering `404` yields Tier-3 `not-found` (`proof-not-yet-available`) instead of `https-fetch-failed`.
 
 ### Added
-- Protocol provision for events whose manifest exceeds 795 bytes: the producer anchors them as several independent parts sharing `eventId` (memo-format §4.1). The FleetFusion producer implementation of this split is pending; current FleetFusion anchors are single-part.
+- Protocol provision for events whose manifest exceeds 795 bytes: the producer anchors them as several independent parts sharing `eventId` (memo-format §4.1). FleetFusion splits events this way since 2026-12-14; events it could not anchor before then were resealed with a new `bundleHash` and `sealedAt`.
 - FleetFusion mainnet registry entry in the reference verifier, matching the public verifier's trust anchor.
 - Test that verifies a real FleetFusion mainnet anchor with the reference verifier.
 
